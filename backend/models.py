@@ -290,3 +290,26 @@ class PatientVital(Base):
             'recordedBy': self.recorded_by,
             'createdAt': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None,
         }
+
+
+class CaseNote(Base):
+    __tablename__ = 'case_notes'
+    id = Column(Integer, primary_key=True)
+    case_id = Column(Integer, ForeignKey('cases.id', ondelete='CASCADE'), nullable=False)
+    content = Column(Text, nullable=False)
+    author_id = Column(Integer, ForeignKey('users.id'), nullable=True)
+    author_name = Column(String(100), nullable=True)
+    author_role = Column(String(50), nullable=True)
+    created_at = Column(DateTime, default=get_utc_now)
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'caseId': self.case_id,
+            'content': self.content,
+            'authorId': self.author_id,
+            'authorName': self.author_name or 'Clinician',
+            'authorRole': self.author_role or 'clinician',
+            'createdAt': self.created_at.strftime('%Y-%m-%d %H:%M:%S') if self.created_at else None,
+        }
+

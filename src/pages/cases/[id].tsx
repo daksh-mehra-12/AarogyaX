@@ -2,22 +2,28 @@ import { useState } from "react";
 import { useRoute } from "wouter";
 import { useGetCase, getGetCaseQueryKey, useUpdateCase, usePredictAmr } from "@/api";
 import { useQueryClient } from "@tanstack/react-query";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FileDown, Mail, Activity, ShieldAlert, Clock, TriangleAlert } from "lucide-react";
+import { FileDown, Mail, Activity, ShieldAlert, Clock, TriangleAlert, MessageSquarePlus, Loader2, StickyNote } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { ErrorState } from "@/components/ui/error-state";
-import { jsPDF } from "jspdf";
-import { getLogoBase64 } from "@/lib/pdf-logo";
+import { exportCaseHealthSummaryToPdf } from "@/lib/patient-pdf";
+import {
+  CaseQuickNote,
+  validateQuickNoteContent,
+  sortCaseNotesReverseChronological,
+  formatQuickNoteTimestamp,
+} from "@/lib/case-notes";
 import { usePatientQuickLook, PatientNameLink } from "@/components/patient-quick-look-modal";
 import { AIResponseViewer } from "@/components/ai-response-viewer";
+import { MedicationInteractionChecker } from "@/components/medication-interaction-checker";
 
 const DRUG_DOSAGE: Record<string, string> = {
   "Nitrofurantoin":               "100 mg PO twice daily × 5–7 days (modified-release)",
@@ -54,8 +60,10 @@ export default function CaseDetail() {
   const [emailDialogOpen, setEmailDialogOpen] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [emailSending, setEmailSending] = useState(false);
+  const [quickNoteInput, setQuickNoteInput] = useState("");
+  const [isSavingNote, setIsSavingNote] = useState(false);
   
-  const { data: clinicalCase, isLoading } = useGetCase(id, { 
+  const { data: clinicalCase, isLoading, refetch } = useGetCase(id, { 
     query: { enabled: !!id, queryKey: getGetCaseQueryKey(id) } 
   });
 
@@ -86,77 +94,10 @@ export default function CaseDetail() {
 
   const handleDownloadPdf = async () => {
     if (!clinicalCase) return;
-    toast({ title: "Generating report…", description: "Please wait" });
+    toast({ title: "Generating PDF report…", description: "Preparing current patient health & case summary" });
     try {
-      const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      const W = 210, M = 14, CW = W - M * 2;
-      const logoBase64 = await getLogoBase64();
-
-      // Header Banner
-      doc.setFillColor(37, 99, 235); // Blue
-      doc.rect(0, 0, W, 28, "F");
-
-      let titleX = M;
-      if (logoBase64) {
-        doc.addImage(logoBase64, "JPEG", M, 4, 20, 20);
-        titleX = M + 24;
-      }
-
-      doc.setTextColor(255, 255, 255);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(13);
-      doc.text("AAROGYA X — CLINICAL CASE REPORT", titleX, 11);
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      doc.text(`Case #${clinicalCase.caseNumber}  |  Patient ID: ${clinicalCase.patient?.patientId || "N/A"}`, titleX, 17);
-      doc.text(`Generated on: ${new Date().toLocaleString("en-IN")}`, titleX, 23);
-
-      let y = 34;
-
-      // Status Box
-      doc.setFillColor(245, 247, 250);
-      doc.rect(M, y, CW, 12, "F");
-      doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(30, 41, 59);
-      doc.text(`Infection Type: ${clinicalCase.infectionType.toUpperCase()}`, M + 4, y + 8);
-      doc.text(`Status: ${clinicalCase.status.toUpperCase()}`, M + 110, y + 8);
-      y += 18;
-
-      // Clinical Context
-      doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(37, 99, 235);
-      doc.text("CLINICAL DETAILS", M, y); y += 6;
-      doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(50, 50, 50);
-      doc.text(`• Organism: ${clinicalCase.organism || "Pending culture / Unspecified"}`, M + 4, y); y += 5;
-      doc.text(`• Culture Result: ${clinicalCase.cultureResult || "Not uploaded"}`, M + 4, y); y += 5;
-      if (clinicalCase.clinicalNotes) {
-        doc.text(`• Clinical Notes: ${clinicalCase.clinicalNotes}`, M + 4, y); y += 8;
-      } else {
-        y += 3;
-      }
-
-      // Prediction details
-      if (clinicalCase.prediction) {
-        doc.setFont("helvetica", "bold"); doc.setFontSize(10); doc.setTextColor(37, 99, 235);
-        doc.text("AMR AI PREDICTION & RECOMMENDATIONS", M, y); y += 6;
-        doc.setFont("helvetica", "normal"); doc.setFontSize(8.5); doc.setTextColor(50, 50, 50);
-        doc.text(`• Recommended Antibiotic: ${clinicalCase.prediction.recommendedDrug}`, M + 4, y); y += 5;
-        doc.text(`• Dosage: ${getDosage(clinicalCase.prediction.recommendedDrug, (clinicalCase.prediction as any).dosage)}`, M + 4, y); y += 5;
-        doc.text(`• Resistance Risk: ${clinicalCase.prediction.resistanceRisk?.toUpperCase() || "MEDIUM"} (${Math.round((clinicalCase.prediction.resistanceProbability || 0) * 100)}%)`, M + 4, y); y += 5;
-        if ((clinicalCase.prediction as any).rationale) {
-          const lines = doc.splitTextToSize(`• AI Rationale: ${(clinicalCase.prediction as any).rationale}`, CW - 8);
-          doc.text(lines, M + 4, y); y += lines.length * 4.5;
-        }
-      }
-
-      // Footer
-      const pageH = doc.internal.pageSize.height;
-      doc.setDrawColor(200, 200, 200);
-      doc.line(M, pageH - 10, W - M, pageH - 10);
-      doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(120, 120, 120);
-      doc.text("Aarogya X Decision Support System  |  Confidential Clinical Document", W / 2, pageH - 5, { align: "center" });
-
-      const filename = `AarogyaX-Case-${clinicalCase.caseNumber}.pdf`;
-      doc.save(filename);
-      toast({ title: "Report downloaded", description: filename });
+      const { filename } = await exportCaseHealthSummaryToPdf(clinicalCase as Record<string, any>);
+      toast({ title: "PDF Report Downloaded", description: `Saved patient health & case summary as ${filename}` });
     } catch (err: any) {
       toast({ title: "Export failed", description: err.message ?? "Could not generate PDF", variant: "destructive" });
     }
@@ -172,11 +113,9 @@ export default function CaseDetail() {
     if (!recipient) {
       toast({ title: "Enter at least one email address", variant: "destructive" }); return;
     }
-    console.log("[AarogyaX] Sending case email to:", recipient);
     setEmailSending(true);
     try {
       const body = JSON.stringify({ to: recipient });
-      console.log("[AarogyaX] Request body:", body);
       const response = await fetch(`/api/email/case/${id}`, {
         method: "POST",
         headers: {
@@ -217,6 +156,56 @@ export default function CaseDetail() {
       onError: (err) => toast({ title: "Prediction failed", description: err.message, variant: "destructive" })
     });
   };
+
+  const handleAddQuickNote = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!id) return;
+    const validation = validateQuickNoteContent(quickNoteInput);
+    if (!validation.isValid) {
+      toast({
+        title: "Invalid Quick Note",
+        description: validation.error || "Please enter an observation.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setIsSavingNote(true);
+    try {
+      const token = localStorage.getItem("aarogya_token");
+      const res = await fetch(`/api/cases/${id}/notes`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ content: validation.trimmed }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || err.message || "Failed to save quick note");
+      }
+      setQuickNoteInput("");
+      toast({
+        title: "Quick Note Added",
+        description: "Timestamped clinical observation saved to case record.",
+      });
+      await refetch();
+      queryClient.invalidateQueries({ queryKey: getGetCaseQueryKey(id) });
+    } catch (err: any) {
+      toast({
+        title: "Failed to save note",
+        description: err.message || "Could not append observation.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsSavingNote(false);
+    }
+  };
+
+  const quickNotes: CaseQuickNote[] = sortCaseNotesReverseChronological(
+    Array.isArray((clinicalCase as any)?.quickNotes) ? (clinicalCase as any).quickNotes : []
+  );
 
   if (isLoading) {
     return <div className="space-y-4 p-8"><Skeleton className="h-12 w-1/3" /><Skeleton className="h-64 w-full" /></div>;
@@ -295,8 +284,13 @@ export default function CaseDetail() {
               <SelectItem value="resolved" className="text-xs font-medium text-emerald-600">🟢 Recovered</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" onClick={handleDownloadPdf}>
-            <FileDown className="mr-2 h-4 w-4" /> Export Report
+          <Button
+            variant="outline"
+            onClick={handleDownloadPdf}
+            data-testid="download-case-pdf-btn"
+            className="gap-1.5 text-xs font-bold border-primary/30 text-primary hover:bg-primary/10"
+          >
+            <FileDown className="h-3.5 w-3.5" /> Download PDF Report
           </Button>
           <Button variant="outline" onClick={handleEmailReport}>
             <Mail className="mr-2 h-4 w-4" /> Email Report
@@ -508,6 +502,111 @@ export default function CaseDetail() {
                   <span className="font-medium">{clinicalCase.cultureResult || 'Pending'}</span>
                 </div>
               </div>
+            </CardContent>
+          </Card>
+
+          {/* AI Medication Interaction & Contraindication Checker */}
+          <MedicationInteractionChecker
+            initialPrescription={clinicalCase.prediction?.recommendedDrug || "Meropenem"}
+            initialConcurrentMedications={
+              clinicalCase.priorAntibioticsList
+                ? ["Valproic Acid", clinicalCase.priorAntibioticsList]
+                : ["Valproic Acid"]
+            }
+            patientContext={{
+              ckd: Boolean(clinicalCase.patient?.ckd),
+              pregnancy: Boolean((clinicalCase.patient as any)?.pregnancy),
+              diabetes: Boolean(clinicalCase.patient?.diabetes),
+              age: clinicalCase.patient?.age,
+            }}
+          />
+
+          {/* Quick Notes Section below main case information */}
+          <Card data-testid="case-quick-notes-section" className="border-border shadow-xs">
+            <CardHeader className="bg-muted/20 border-b border-border/60 pb-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    <StickyNote className="h-5 w-5 text-primary" />
+                    Quick Notes
+                  </CardTitle>
+                  <CardDescription className="text-xs mt-0.5">
+                    Append short, timestamped clinical observations to this case (displayed newest first)
+                  </CardDescription>
+                </div>
+                <Badge variant="outline" className="font-mono text-xs tabular-nums">
+                  {quickNotes.length} {quickNotes.length === 1 ? "Note" : "Notes"}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              <form onSubmit={handleAddQuickNote} className="flex flex-col sm:flex-row gap-2.5">
+                <Input
+                  data-testid="quick-note-input"
+                  placeholder="Add a short clinical observation (e.g. Patient afebrile for 24h; de-escalating IV therapy)..."
+                  value={quickNoteInput}
+                  onChange={(e) => setQuickNoteInput(e.target.value)}
+                  disabled={isSavingNote}
+                  maxLength={1000}
+                  className="flex-1 text-xs h-9"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={isSavingNote || !quickNoteInput.trim()}
+                  data-testid="add-quick-note-btn"
+                  className="h-9 px-4 text-xs font-bold gap-1.5 shrink-0"
+                >
+                  {isSavingNote ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving...
+                    </>
+                  ) : (
+                    <>
+                      <MessageSquarePlus className="h-3.5 w-3.5" /> Add Note
+                    </>
+                  )}
+                </Button>
+              </form>
+
+              {quickNotes.length === 0 ? (
+                <div className="p-6 text-center text-xs text-muted-foreground border border-dashed border-border rounded-lg">
+                  No quick notes recorded for this case yet. Enter an observation above to log the first timestamped note.
+                </div>
+              ) : (
+                <div data-testid="quick-notes-list" className="space-y-2.5">
+                  {quickNotes.map((note) => (
+                    <div
+                      key={note.id}
+                      data-testid="quick-note-item"
+                      className="p-3.5 rounded-lg border border-border bg-muted/15 hover:bg-muted/25 transition-colors space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-foreground">
+                            {note.authorName || "Clinician"}
+                          </span>
+                          {note.authorRole && (
+                            <Badge variant="outline" className="text-[10px] capitalize py-0 px-1.5 text-primary border-primary/30 bg-primary/5">
+                              {note.authorRole}
+                            </Badge>
+                          )}
+                        </div>
+                        <span
+                          data-testid="quick-note-timestamp"
+                          className="text-[11px] font-mono text-muted-foreground tabular-nums flex items-center gap-1"
+                        >
+                          <Clock className="h-3 w-3 text-muted-foreground" />
+                          {formatQuickNoteTimestamp(note.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-foreground leading-relaxed">
+                        {note.content}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>

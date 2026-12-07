@@ -18,7 +18,8 @@ import { usePatientQuickLook, PatientNameLink } from "@/components/patient-quick
 import { AIResponseViewer } from "@/components/ai-response-viewer";
 import {
   Biohazard, Search, Plus, Trash2,
-  Calendar, Activity, ChevronLeft, ChevronRight, Eye, FlaskConical, Cpu
+  Calendar, Activity,
+  ChevronLeft, ChevronRight, Eye, FlaskConical, Cpu
 } from "lucide-react";
 
 interface AmrSusceptibility {

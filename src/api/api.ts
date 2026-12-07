@@ -1,16 +1,17 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseMutationOptions, UseQueryOptions } from "@tanstack/react-query";
+import {
+  syncAdrReportToCloud,
+  syncCaseToCloud,
+  syncPatientToCloud,
+  updateCaseInCloud,
+} from "@/services/cloud-sync";
 
 // ── Custom Fetch & Auth Config ───────────────────────────────────────────────
 
 export type AuthTokenGetter = () => Promise<string | null> | string | null;
 
-let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
-
-export function setBaseUrl(url: string | null): void {
-  _baseUrl = url ? url.replace(/\/+$/, "") : null;
-}
 
 export function setAuthTokenGetter(getter: AuthTokenGetter | null): void {
   _authTokenGetter = getter;
@@ -20,7 +21,6 @@ export async function customFetch<T = any>(
   url: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const fullUrl = _baseUrl && url.startsWith("/") ? `${_baseUrl}${url}` : url;
   const headers = new Headers(options.headers || {});
 
   if (options.body && typeof options.body === "string" && !headers.has("content-type")) {
@@ -34,7 +34,7 @@ export async function customFetch<T = any>(
     }
   }
 
-  const response = await fetch(fullUrl, { ...options, headers });
+  const response = await fetch(url, { ...options, headers });
   const text = await response.text();
   let data: any = null;
   if (text) {
@@ -47,10 +47,14 @@ export async function customFetch<T = any>(
 
   if (!response.ok) {
     if (response.status === 401 && typeof window !== "undefined") {
-      const isAuthEndpoint = url.includes("/api/auth/login") || url.includes("/api/auth/register");
+      const isAuthEndpoint =
+        url.includes("/api/auth/login") ||
+        url.includes("/api/auth/register") ||
+        url.includes("/api/auth/firebase");
       if (!isAuthEndpoint) {
         localStorage.removeItem("aarogya_token");
         localStorage.removeItem("aarogya_user");
+        localStorage.removeItem("aarogya_auth_mode");
         if (!window.location.pathname.startsWith("/login")) {
           window.location.href = "/login";
         }
@@ -75,23 +79,6 @@ export interface User {
   email: string;
   role: UserRole;
   createdAt: string;
-}
-
-export interface AuthResponse {
-  token: string;
-  user: User;
-}
-
-export interface RegisterRequest {
-  name: string;
-  email: string;
-  password: string;
-  role?: string;
-}
-
-export interface LoginRequest {
-  email: string;
-  password: string;
 }
 
 export type PatientGender = "male" | "female" | "other";
@@ -320,22 +307,6 @@ export type ListPatientsParams = { search?: string; page?: number; limit?: numbe
 export type ListCasesParams = { patientId?: number; status?: string; page?: number; limit?: number };
 export type ListAdrReportsParams = { page?: number; limit?: number };
 
-// ── Auth Hooks ───────────────────────────────────────────────────────────────
-
-export function useLoginUser(options?: { mutation?: UseMutationOptions<AuthResponse, any, { data: LoginRequest }> }) {
-  return useMutation({
-    mutationFn: ({ data }: { data: LoginRequest }) => customFetch<AuthResponse>("/api/auth/login", { method: "POST", body: JSON.stringify(data) }),
-    ...options?.mutation,
-  });
-}
-
-export function useRegisterUser(options?: { mutation?: UseMutationOptions<AuthResponse, any, { data: RegisterRequest }> }) {
-  return useMutation({
-    mutationFn: ({ data }: { data: RegisterRequest }) => customFetch<AuthResponse>("/api/auth/register", { method: "POST", body: JSON.stringify(data) }),
-    ...options?.mutation,
-  });
-}
-
 // ── Patient Hooks ────────────────────────────────────────────────────────────
 
 export const getListPatientsQueryKey = (params?: ListPatientsParams) => params ? (["/api/patients", params] as const) : (["/api/patients"] as const);
@@ -366,7 +337,11 @@ export function useGetPatient(id: number, options?: { query?: UseQueryOptions<Pa
 
 export function useCreatePatient(options?: { mutation?: UseMutationOptions<Patient, any, { data: CreatePatientRequest }> }) {
   return useMutation({
-    mutationFn: ({ data }: { data: CreatePatientRequest }) => customFetch<Patient>("/api/patients", { method: "POST", body: JSON.stringify(data) }),
+    mutationFn: async ({ data }: { data: CreatePatientRequest }) => {
+      const created = await customFetch<Patient>("/api/patients", { method: "POST", body: JSON.stringify(data) });
+      void syncPatientToCloud(created).catch(() => {});
+      return created;
+    },
     ...options?.mutation,
   });
 }
@@ -396,14 +371,27 @@ export function useGetCase(id: number, options?: { query?: UseQueryOptions<Case,
 
 export function useCreateCase(options?: { mutation?: UseMutationOptions<Case, any, { data: CreateCaseRequest }> }) {
   return useMutation({
-    mutationFn: ({ data }: { data: CreateCaseRequest }) => customFetch<Case>("/api/cases", { method: "POST", body: JSON.stringify(data) }),
+    mutationFn: async ({ data }: { data: CreateCaseRequest }) => {
+      const created = await customFetch<Case>("/api/cases", { method: "POST", body: JSON.stringify(data) });
+      void syncCaseToCloud(created).catch(() => {});
+      return created;
+    },
     ...options?.mutation,
   });
 }
 
 export function useUpdateCase(options?: { mutation?: UseMutationOptions<Case, any, { id: number; data: UpdateCaseRequest }> }) {
   return useMutation({
-    mutationFn: ({ id, data }: { id: number; data: UpdateCaseRequest }) => customFetch<Case>(`/api/cases/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+    mutationFn: async ({ id, data }: { id: number; data: UpdateCaseRequest }) => {
+      const updated = await customFetch<Case>(`/api/cases/${id}`, { method: "PUT", body: JSON.stringify(data) });
+      if (updated?.caseNumber) {
+        void updateCaseInCloud(updated.caseNumber, {
+          status: updated.status,
+          organism: updated.organism,
+        }).catch(() => {});
+      }
+      return updated;
+    },
     ...options?.mutation,
   });
 }
@@ -440,7 +428,11 @@ export function useGetAdrReport(id: number, options?: { query?: UseQueryOptions<
 
 export function useCreateAdrReport(options?: { mutation?: UseMutationOptions<AdrReport, any, { data: CreateAdrReportRequest }> }) {
   return useMutation({
-    mutationFn: ({ data }: { data: CreateAdrReportRequest }) => customFetch<AdrReport>("/api/adr", { method: "POST", body: JSON.stringify(data) }),
+    mutationFn: async ({ data }: { data: CreateAdrReportRequest }) => {
+      const created = await customFetch<AdrReport>("/api/adr", { method: "POST", body: JSON.stringify(data) });
+      void syncAdrReportToCloud(created).catch(() => {});
+      return created;
+    },
     ...options?.mutation,
   });
 }
@@ -483,22 +475,6 @@ export function useGetOrganismFrequency(options?: { query?: UseQueryOptions<Orga
   return useQuery({
     queryKey: ["/api/analytics/organism-frequency"],
     queryFn: () => customFetch<OrganismFrequency>("/api/analytics/organism-frequency"),
-    ...options?.query,
-  });
-}
-
-export function useGetMlInfo(options?: { query?: UseQueryOptions<any, any> }) {
-  return useQuery({
-    queryKey: ["/api/ml/info"],
-    queryFn: () => customFetch<any>("/api/ml/info"),
-    ...options?.query,
-  });
-}
-
-export function useGetMlModels(options?: { query?: UseQueryOptions<any, any> }) {
-  return useQuery({
-    queryKey: ["/api/ml/models"],
-    queryFn: () => customFetch<any>("/api/ml/models"),
     ...options?.query,
   });
 }

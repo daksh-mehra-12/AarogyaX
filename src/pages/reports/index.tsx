@@ -26,7 +26,8 @@ import { jsPDF } from "jspdf";
 import { useToast } from "@/hooks/use-toast";
 import { getLogoBase64 } from "@/lib/pdf-logo";
 import { Link } from "wouter";
-import { exportAntibiogramPDF, exportAntibiogramCSV, AntibiogramRow } from "@/components/amr-antibiogram-view";
+import { exportAntibiogramPDF, exportAntibiogramCSV, AntibiogramRow, AmrAntibiogramView } from "@/components/amr-antibiogram-view";
+import { compileAntibiogramMatrix } from "@/lib/antibiogram-matrix";
 import { useGmail } from "@/hooks/use-gmail";
 import { sendEmailViaGmail } from "@/services/gmail";
 
@@ -174,100 +175,11 @@ export default function Reports() {
     (r: any) => r.predictedRisk === "high" || r.predictedRisk === "critical"
   ).length;
 
-  // Real Antibiogram aggregated strictly from actual database AMR records
-  const realAntibiogramData: AntibiogramRow[] = useMemo(() => {
-    if (amrList.length === 0) return [];
-
-    // Group by pathogen + antibiotic
-    const map = new Map<
-      string,
-      {
-        pathogen: string;
-        antibiotic: string;
-        specimen: "All" | "Urine" | "Blood" | "Respiratory" | "Wound";
-        sensitive: number;
-        intermediate: number;
-        resistant: number;
-        total: number;
-      }
-    >();
-
-    amrList.forEach((rec: any) => {
-      const pathogen = rec.organism || "Unspecified Pathogen";
-      let specimenType: "All" | "Urine" | "Blood" | "Respiratory" | "Wound" = "All";
-      const s = String(rec.specimenType || "").toLowerCase();
-      if (s.includes("urine")) specimenType = "Urine";
-      else if (s.includes("blood")) specimenType = "Blood";
-      else if (s.includes("respiratory") || s.includes("sputum")) specimenType = "Respiratory";
-      else if (s.includes("wound") || s.includes("pus")) specimenType = "Wound";
-
-      const susceptibilities = Array.isArray(rec.susceptibilities) ? rec.susceptibilities : [];
-
-      susceptibilities.forEach((item: any) => {
-        const drug = item.antibiotic || "Antibiotic";
-        const key = `${pathogen}::${drug}`;
-
-        if (!map.has(key)) {
-          map.set(key, {
-            pathogen,
-            antibiotic: drug,
-            specimen: specimenType,
-            sensitive: 0,
-            intermediate: 0,
-            resistant: 0,
-            total: 0,
-          });
-        }
-
-        const entry = map.get(key)!;
-        entry.total += 1;
-        const status = String(item.susceptibility || "").toLowerCase();
-        if (status.includes("sens") || status === "sensitive" || status === "s") {
-          entry.sensitive += 1;
-        } else if (status.includes("inter") || status === "intermediate" || status === "i") {
-          entry.intermediate += 1;
-        } else {
-          entry.resistant += 1;
-        }
-      });
-    });
-
-    const rows: AntibiogramRow[] = [];
-    let idx = 1;
-    map.forEach((entry) => {
-      const sensPct = entry.total > 0 ? Math.round((entry.sensitive / entry.total) * 100) : 0;
-      const interPct = entry.total > 0 ? Math.round((entry.intermediate / entry.total) * 100) : 0;
-      const resPct = entry.total > 0 ? Math.round((entry.resistant / entry.total) * 100) : 0;
-
-      // Classify AWaRe category
-      let aware: "Access" | "Watch" | "Reserve" = "Watch";
-      const d = entry.antibiotic.toLowerCase();
-      if (d.includes("amoxicillin") || d.includes("ampicillin") || d.includes("amikacin") || d.includes("doxycycline") || d.includes("gentamicin")) {
-        aware = "Access";
-      } else if (d.includes("colistin") || d.includes("linezolid") || d.includes("polymyxin") || d.includes("daptomycin") || d.includes("avibactam")) {
-        aware = "Reserve";
-      }
-
-      rows.push({
-        id: `real-${idx++}`,
-        pathogen: entry.pathogen,
-        antibiotic: entry.antibiotic,
-        aware,
-        specimen: entry.specimen,
-        isolates: entry.total,
-        susceptiblePct: sensPct,
-        intermediatePct: interPct,
-        resistantPct: resPct,
-        clsiBreakpoint: "Institutional AST Tested",
-        clinicalNote:
-          resPct >= 40
-            ? "Elevated resistance detected in local patient isolates; consult ID stewardship."
-            : "High clinical susceptibility in audited hospital isolates.",
-      });
-    });
-
-    return rows;
-  }, [amrList]);
+  // Real Antibiogram aggregated strictly from actual database AMR records and positive clinical cultures
+  const realAntibiogramData: AntibiogramRow[] = useMemo(
+    () => compileAntibiogramMatrix(amrList, casesList),
+    [amrList, casesList]
+  );
 
   // Export Real Monthly Stewardship PDF
   const handleExportStewardshipPDF = async () => {
@@ -721,7 +633,7 @@ export default function Reports() {
               <div className="flex justify-between">
                 <span>Compiled Pathogen Matrix:</span>
                 <strong className="text-primary">
-                  {realAntibiogramData.length > 0 ? `${realAntibiogramData.length} drug-pathogen pairs` : "0 (No fake data)"}
+                  {realAntibiogramData.length > 0 ? `${realAntibiogramData.length} drug-pathogen pairs` : "0 drug-pathogen pairs"}
                 </strong>
               </div>
             </div>
@@ -729,6 +641,7 @@ export default function Reports() {
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border">
               <Link
                 href="/predict?tab=antibiogram"
+                data-testid="open-matrix-view-link"
                 className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
               >
                 Open Matrix View <ArrowRight className="h-3 w-3" />
@@ -744,6 +657,15 @@ export default function Reports() {
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      {/* Live Embedded AMR Antibiogram & Surveillance Matrix View */}
+      <div className="pt-2">
+        <AmrAntibiogramView
+          amrRecords={amrList}
+          clinicalCases={casesList}
+          onRefresh={handleRefreshAll}
+        />
       </div>
 
       {/* Email Report Dialog */}

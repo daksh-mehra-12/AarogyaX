@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 from database import get_db
-from models import User, Patient, Case, Prediction
-from schemas import CaseCreate, CaseUpdate, CaseListResponse
+from models import User, Patient, Case, Prediction, AmrRecord, PatientVital, CaseNote
+from schemas import CaseCreate, CaseUpdate, CaseListResponse, CaseNoteCreate
 from auth import require_role
 from ml.predict import predict_amr
 from pdf_generator import generate_case_pdf
@@ -218,7 +218,89 @@ def get_case(
             detail="Forbidden: You do not have permission to view this clinical case."
         )
 
-    return case_obj.to_dict()
+    case_dict = case_obj.to_dict()
+    if case_obj.patient_id and isinstance(case_dict.get("patient"), dict):
+        vitals = (
+            db.query(PatientVital)
+            .filter(PatientVital.patient_id == case_obj.patient_id)
+            .order_by(PatientVital.created_at.desc(), PatientVital.id.desc())
+            .all()
+        )
+        amr_records = (
+            db.query(AmrRecord)
+            .filter(AmrRecord.patient_id == case_obj.patient_id)
+            .order_by(AmrRecord.created_at.desc(), AmrRecord.id.desc())
+            .all()
+        )
+        case_dict["patient"]["vitals"] = [v.to_dict() for v in vitals]
+        case_dict["patient"]["amrRecords"] = [r.to_dict() for r in amr_records]
+        case_dict["patient"]["latestAmrRecord"] = amr_records[0].to_dict() if amr_records else None
+
+    notes = (
+        db.query(CaseNote)
+        .filter(CaseNote.case_id == case_id)
+        .order_by(CaseNote.created_at.desc(), CaseNote.id.desc())
+        .all()
+    )
+    case_dict["quickNotes"] = [n.to_dict() for n in notes]
+
+    return case_dict
+
+@router.get("/{case_id}/notes")
+def get_case_notes(
+    case_id: int,
+    current_user: User = Depends(require_role("intern", "junior", "consultant", "admin")),
+    db: Session = Depends(get_db)
+):
+    if current_user.role == "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Administrators cannot view clinical case notes"
+        )
+    case_obj = db.get(Case, case_id)
+    if not case_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found")
+    if case_obj.created_by != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    notes = (
+        db.query(CaseNote)
+        .filter(CaseNote.case_id == case_id)
+        .order_by(CaseNote.created_at.desc(), CaseNote.id.desc())
+        .all()
+    )
+    return {"notes": [n.to_dict() for n in notes]}
+
+@router.post("/{case_id}/notes", status_code=status.HTTP_201_CREATED)
+def create_case_note(
+    case_id: int,
+    data: CaseNoteCreate,
+    current_user: User = Depends(require_role("intern", "junior", "consultant")),
+    db: Session = Depends(get_db)
+):
+    case_obj = db.get(Case, case_id)
+    if not case_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Case not found")
+    if case_obj.created_by != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+    content_clean = (data.content or "").strip()
+    if not content_clean:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note content cannot be empty")
+    if len(content_clean) > 1000:
+        content_clean = content_clean[:1000]
+
+    note = CaseNote(
+        case_id=case_id,
+        content=content_clean,
+        author_id=current_user.id,
+        author_name=current_user.name,
+        author_role=current_user.role,
+    )
+    db.add(note)
+    db.commit()
+    db.refresh(note)
+    return note.to_dict()
 
 @router.put("/{case_id}")
 def update_case(
@@ -275,6 +357,7 @@ def delete_case(
 
     case_number = case_obj.case_number
     db.query(Prediction).filter(Prediction.case_id == case_id).delete()
+    db.query(CaseNote).filter(CaseNote.case_id == case_id).delete()
     db.delete(case_obj)
     db.commit()
     return {"message": f"Case {case_number} deleted successfully"}

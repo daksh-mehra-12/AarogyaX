@@ -172,6 +172,14 @@ def generate_clinical_ai_response(query: str) -> str:
         "*Reference: ICMR National Treatment Guidelines for Antimicrobial Use in Infectious Diseases & IDSA Clinical Practice Guidelines.*"
     )
 
+class DrugInteractionRequest(BaseModel):
+    newPrescription: str
+    concurrentMedications: Optional[list[str]] = []
+    ckd: Optional[bool] = False
+    pregnancy: Optional[bool] = False
+    diabetes: Optional[bool] = False
+    allergies: Optional[str] = None
+
 @router.post("/api/ai")
 @router.post("/api/ai/chat")
 def ai_assistant(
@@ -193,7 +201,7 @@ def ai_assistant(
 
     active_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
     if active_key:
-        for model in ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]:
+        for model in ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]:
             try:
                 url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
                 payload = {
@@ -205,7 +213,11 @@ def ai_assistant(
                     ]
                 }
                 req_data = json.dumps(payload).encode("utf-8")
-                req = urllib.request.Request(url, data=req_data, headers={"Content-Type": "application/json"})
+                req = urllib.request.Request(
+                    url,
+                    data=req_data,
+                    headers={"Content-Type": "application/json", "User-Agent": "aistudio-build"},
+                )
                 with urllib.request.urlopen(req, timeout=10) as res:
                     res_data = json.loads(res.read().decode("utf-8"))
                     candidates = res_data.get("candidates", [])
@@ -228,3 +240,61 @@ def ai_assistant(
         "source": "clinical-intelligence-engine",
         "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     }
+
+
+@router.post("/api/ai/drug-interactions")
+def check_drug_interactions_ai(
+    data: DrugInteractionRequest,
+    current_user: User = Depends(require_role("intern", "junior", "consultant", "admin"))
+):
+    new_rx = (data.newPrescription or "").strip()
+    if not new_rx:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="newPrescription is required"
+        )
+    concurrent = [str(m).strip() for m in (data.concurrentMedications or []) if str(m).strip()]
+
+    active_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
+    ai_note = None
+    source = "Aarogya X AI Pharmacovigilance Engine"
+
+    if active_key:
+        prompt_text = (
+            f"Evaluate adverse drug-drug interactions when prescribing '{new_rx}' alongside concurrent medications: "
+            f"{', '.join(concurrent) if concurrent else 'None'}. "
+            f"Patient context: CKD={bool(data.ckd)}, Pregnancy={bool(data.pregnancy)}, Allergies={data.allergies or 'None'}. "
+            "Provide a concise 2-sentence clinical pharmacology summary highlighting major mechanisms and management."
+        )
+        for model in ["gemini-4-hydrogen", "gemini-3.1-flash-lite"]:
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={active_key}"
+                payload = {
+                    "contents": [{"role": "user", "parts": [{"text": prompt_text}]}]
+                }
+                req = urllib.request.Request(
+                    url,
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "User-Agent": "aistudio-build"},
+                )
+                with urllib.request.urlopen(req, timeout=8) as res:
+                    res_data = json.loads(res.read().decode("utf-8"))
+                    candidates = res_data.get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        reply = "".join([p.get("text", "") for p in parts]).strip()
+                        if reply:
+                            ai_note = reply
+                            source = f"Gemini AI ({model}) + Aarogya X Pharmacovigilance"
+                            break
+            except Exception:
+                continue
+
+    return {
+        "newPrescription": new_rx,
+        "concurrentMedications": concurrent,
+        "aiSummary": ai_note,
+        "source": source,
+        "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+    }
+

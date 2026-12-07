@@ -1,32 +1,11 @@
-import { initializeApp, getApps, getApp } from "firebase/app";
 import {
-  getAuth,
   signInWithPopup,
   GoogleAuthProvider,
   onAuthStateChanged,
   User as FirebaseUser,
   signOut,
 } from "firebase/auth";
-const runtimeEnv = import.meta.env ?? (typeof process === "undefined" ? {} : process.env);
-const firebaseConfig = {
-  apiKey: runtimeEnv.VITE_FIREBASE_API_KEY,
-  authDomain: runtimeEnv.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: runtimeEnv.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: runtimeEnv.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: runtimeEnv.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: runtimeEnv.VITE_FIREBASE_APP_ID,
-};
-const hasFirebaseConfig = Object.values(firebaseConfig).every(
-  (value) => typeof value === "string" && value.trim().length > 0,
-);
-
-// Initialize Firebase App safely (singleton)
-export const firebaseApp = hasFirebaseConfig
-  ? getApps().length === 0
-    ? initializeApp(firebaseConfig)
-    : getApp()
-  : null;
-export const firebaseAuth = firebaseApp ? getAuth(firebaseApp) : null;
+import { auth as firebaseAuth } from "@/lib/firebase";
 
 export const GMAIL_SCOPES = [
   "https://mail.google.com/",
@@ -83,21 +62,15 @@ export function subscribeGmailAuth(listener: AuthListener): () => void {
 }
 
 // Monitor Firebase Auth state
-if (firebaseAuth) {
-  onAuthStateChanged(firebaseAuth, (user) => {
-    inMemoryGoogleUser = user;
-    if (!user) {
-      inMemoryAccessToken = null;
-    }
-    notifyListeners();
-  });
-}
+onAuthStateChanged(firebaseAuth, (user) => {
+  inMemoryGoogleUser = user;
+  if (!user) {
+    inMemoryAccessToken = null;
+  }
+  notifyListeners();
+});
 
 export async function connectGmail(): Promise<{ user: FirebaseUser; token: string } | null> {
-  if (!firebaseAuth) {
-    throw new Error("Gmail sign-in is not configured. Set the VITE_FIREBASE_* values in .env.");
-  }
-
   try {
     const result = await signInWithPopup(firebaseAuth, googleProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
@@ -126,10 +99,6 @@ export async function connectGmail(): Promise<{ user: FirebaseUser; token: strin
 }
 
 export async function disconnectGmail(): Promise<void> {
-  if (!firebaseAuth) {
-    throw new Error("Gmail sign-in is not configured. Set the VITE_FIREBASE_* values in .env.");
-  }
-
   await signOut(firebaseAuth);
   inMemoryAccessToken = null;
   inMemoryGoogleUser = null;
@@ -142,41 +111,6 @@ export function getGmailAccessToken(): string | null {
 
 export function getGmailUser(): FirebaseUser | null {
   return inMemoryGoogleUser;
-}
-
-export function isGmailConnected(): boolean {
-  return !!inMemoryAccessToken && !!inMemoryGoogleUser;
-}
-
-export interface GmailProfile {
-  emailAddress: string;
-  messagesTotal: number;
-  threadsTotal: number;
-  historyId: string;
-}
-
-export async function fetchGmailProfile(): Promise<GmailProfile | null> {
-  const token = inMemoryAccessToken;
-  if (!token) return null;
-
-  const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-
-  if (!res.ok) {
-    if (res.status === 401) {
-      // Token expired or invalid
-      inMemoryAccessToken = null;
-      notifyListeners();
-      throw new Error("Gmail session expired. Please reconnect your account.");
-    }
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.error?.message || "Failed to retrieve Gmail profile");
-  }
-
-  return res.json();
 }
 
 /**

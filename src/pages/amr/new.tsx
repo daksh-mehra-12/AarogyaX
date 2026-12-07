@@ -13,9 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { useToast } from "@/hooks/use-toast";
 import { usePatientQuickLook, PatientNameLink } from "@/components/patient-quick-look-modal";
+import { syncAmrRecordToCloud } from "@/services/cloud-sync";
 import {
   Biohazard, Plus, Trash2, Check, Sparkles,
-  FlaskConical, Cpu, User, CheckCircle2, Loader2
+  FlaskConical, Cpu, User, CheckCircle2,
+  Loader2
 } from "lucide-react";
 
 interface SusceptibilityRow {
@@ -214,6 +216,20 @@ export default function NewAmrRecordPage() {
       }
 
       const data = await res.json();
+      if (data?.record?.recordId) {
+        void syncAmrRecordToCloud({
+          recordId: data.record.recordId,
+          patientExternalId: selectedPatient?.patientId ?? anonymousPatientId ?? undefined,
+          specimenType: data.record.specimenType ?? specimenType,
+          collectionDate: data.record.collectionDate ?? collectionDate,
+          organism: data.record.organism ?? organism,
+          cultureResult: data.record.cultureResult ?? cultureResult,
+          department: data.record.department ?? department,
+          laboratoryNotes: data.record.laboratoryNotes ?? laboratoryNotes,
+          predictedRisk: data.record.predictedRisk,
+          recommendedDrug: data.record.recommendedDrug,
+        }).catch(() => {});
+      }
       toast({
         title: "AMR Laboratory Record Saved!",
         description: `Record ${data.record.recordId} persisted successfully in AMR History.`

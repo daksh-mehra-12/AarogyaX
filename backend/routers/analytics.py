@@ -7,7 +7,6 @@ from sqlalchemy import func
 from database import get_db
 from models import User, Patient, Case, Prediction, ADRReport, AmrRecord, AmrSusceptibility
 from auth import require_role
-from ml.predict import _EMPIRICAL_RECORDS
 
 router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
 
@@ -49,7 +48,7 @@ def dashboard_stats(
     else:
         resistance_rate = 0.0
 
-    # Compute topInfectionTypes from real user cases & AMR records
+    # Compute topInfectionTypes strictly from real user cases & AMR records
     inf_counter: Counter = Counter()
     user_cases = db.query(Case.infection_type).filter(Case.created_by == current_user.id).all()
     for (inf_type,) in user_cases:
@@ -131,16 +130,14 @@ def resistance_trends(
     db: Session = Depends(get_db)
 ):
     """
-    Aggregates resistance risk distribution from real SQLite Prediction and AmrRecord rows,
-    combined with the clinical surveillance dataset profile grouped across the 3 anatomical
-    infection cohorts and logged case months.
+    Aggregates resistance risk distribution strictly from real SQLite Prediction and AmrRecord rows.
     """
     month_buckets = defaultdict(lambda: {"highRisk": 0, "mediumRisk": 0, "lowRisk": 0})
 
-    # 1. Include all clinical Case Predictions in SQLite
     case_preds = (
         db.query(Case.created_at, Prediction.resistance_risk)
         .join(Prediction, Prediction.case_id == Case.id)
+        .filter(Case.created_by == current_user.id)
         .all()
     )
     for created_at, risk in case_preds:
@@ -153,8 +150,11 @@ def resistance_trends(
         else:
             month_buckets[m_label]["lowRisk"] += 1
 
-    # 2. Include all AMR Laboratory Records in SQLite
-    amr_rows = db.query(AmrRecord.collection_date, AmrRecord.predicted_risk).all()
+    amr_rows = (
+        db.query(AmrRecord.collection_date, AmrRecord.predicted_risk)
+        .filter(AmrRecord.created_by == current_user.id)
+        .all()
+    )
     for coll_date, risk in amr_rows:
         m_label = "Current"
         if coll_date:
@@ -171,37 +171,10 @@ def resistance_trends(
         else:
             month_buckets[m_label]["lowRisk"] += 1
 
-    # 3. Also include the empirical clinical dataset distribution by infection cohort
-    # so clinicians can compare dataset surveillance baselines with active hospital logs
-    cohort_buckets = defaultdict(lambda: {"highRisk": 0, "mediumRisk": 0, "lowRisk": 0})
-    cohort_labels = {
-        "UTI": "Dataset: UTI",
-        "bloodstream infections": "Dataset: Bloodstream",
-        "Ventilator-Associated Pneumonia": "Dataset: VAP / Resp",
-    }
-    for rec in _EMPIRICAL_RECORDS:
-        c_name = cohort_labels.get(rec["infection"], f"Dataset: {rec['infection']}")
-        res_pct = float(rec["resistance"])
-        if res_pct >= 60.0:
-            cohort_buckets[c_name]["highRisk"] += 1
-        elif res_pct >= 30.0:
-            cohort_buckets[c_name]["mediumRisk"] += 1
-        else:
-            cohort_buckets[c_name]["lowRisk"] += 1
-
-    trends = []
-    for cohort_key in ["Dataset: UTI", "Dataset: Bloodstream", "Dataset: VAP / Resp"]:
-        if cohort_key in cohort_buckets:
-            trends.append({
-                "month": cohort_key,
-                **cohort_buckets[cohort_key]
-            })
-
-    for m_label, counts in month_buckets.items():
-        trends.append({
-            "month": f"Hospital ({m_label})",
-            **counts
-        })
+    trends = [
+        {"month": m_label, **counts}
+        for m_label, counts in month_buckets.items()
+    ]
 
     return {"trends": trends}
 
@@ -212,29 +185,36 @@ def drug_usage(
     db: Session = Depends(get_db)
 ):
     """
-    Computes top recommended / tested antimicrobials from real SQLite Predictions,
-    AMR Laboratory Records, and the clinical AMR surveillance dataset.
+    Computes top recommended / tested antimicrobials strictly from real SQLite Predictions
+    and AMR Laboratory Records created by the user.
     """
     drug_counter: Counter = Counter()
 
-    # Count drugs from clinical case predictions
-    for (drug,) in db.query(Prediction.recommended_drug).all():
+    for (drug,) in (
+        db.query(Prediction.recommended_drug)
+        .join(Case, Prediction.case_id == Case.id)
+        .filter(Case.created_by == current_user.id)
+        .all()
+    ):
         if drug:
             drug_counter[str(drug).strip()] += 1
 
-    # Count drugs from AMR lab records & susceptibility panels
-    for (drug,) in db.query(AmrRecord.recommended_drug).all():
+    for (drug,) in (
+        db.query(AmrRecord.recommended_drug)
+        .filter(AmrRecord.created_by == current_user.id)
+        .all()
+    ):
         if drug:
             drug_counter[str(drug).strip()] += 1
 
-    for (abx, susc) in db.query(AmrSusceptibility.antibiotic, AmrSusceptibility.susceptibility).all():
+    for (abx, susc) in (
+        db.query(AmrSusceptibility.antibiotic, AmrSusceptibility.susceptibility)
+        .join(AmrRecord, AmrSusceptibility.amr_record_id == AmrRecord.id)
+        .filter(AmrRecord.created_by == current_user.id)
+        .all()
+    ):
         if abx and susc and str(susc).lower().startswith("s"):
             drug_counter[str(abx).strip()] += 1
-
-    # Include empirical dataset susceptible isolate count (>=50% sensitivity) per antibiotic
-    for rec in _EMPIRICAL_RECORDS:
-        if float(rec["sensitivity"]) >= 50.0:
-            drug_counter[rec["antibiotic"]] += 1
 
     top_drugs = [
         {"name": name, "count": count}
@@ -250,21 +230,17 @@ def organism_frequency(
     db: Session = Depends(get_db)
 ):
     """
-    Computes pathogen isolate frequency from real SQLite Cases, AMR Laboratory Records,
-    and the clinical AMR surveillance dataset.
+    Computes pathogen isolate frequency strictly from real SQLite Cases and AMR Laboratory Records.
     """
     org_counter: Counter = Counter()
 
-    for (org,) in db.query(Case.organism).all():
+    for (org,) in db.query(Case.organism).filter(Case.created_by == current_user.id).all():
         if org and str(org).strip():
             org_counter[str(org).strip()] += 1
 
-    for (org,) in db.query(AmrRecord.organism).all():
+    for (org,) in db.query(AmrRecord.organism).filter(AmrRecord.created_by == current_user.id).all():
         if org and str(org).strip():
             org_counter[str(org).strip()] += 1
-
-    for rec in _EMPIRICAL_RECORDS:
-        org_counter[rec["organism"]] += 1
 
     top_organisms = [
         {"name": name, "count": count}

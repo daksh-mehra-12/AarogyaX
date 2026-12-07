@@ -16,7 +16,6 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
-import models
 from seed_rbac import seed_rbac_users
 
 from routers.auth import router as auth_router
@@ -26,7 +25,6 @@ from routers.predict import router as predict_router
 from routers.adr import router as adr_router
 from routers.analytics import router as analytics_router
 from routers.stewardship import router as stewardship_router
-from routers.ml_info import router as ml_info_router
 from routers.ai import router as ai_router
 from routers.official_docs import router as official_docs_router
 from routers.health import router as health_router
@@ -69,7 +67,6 @@ app.include_router(amr_router)
 app.include_router(adr_router)
 app.include_router(analytics_router)
 app.include_router(stewardship_router)
-app.include_router(ml_info_router)
 app.include_router(ai_router)
 app.include_router(official_docs_router)
 app.include_router(health_router)

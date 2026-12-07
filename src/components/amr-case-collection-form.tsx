@@ -106,7 +106,7 @@ const ANTIBIOTICS_LIST = [
   "Cefoperazone-Sulbactam",
 ];
 
-export function AmrCaseCollectionForm({ onCancel }: { onCancel?: () => void }) {
+export function AmrCaseCollectionForm({ onCancel: _onCancel }: { onCancel?: () => void }) {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -1039,17 +1039,8 @@ export function AmrCaseCollectionForm({ onCancel }: { onCancel?: () => void }) {
               </div>
             </div>
 
-            {/* SECTION 5: FOOTER ACTIONS */}
+            {/* SECTION 5: FOOTER ACTIONS (ONLY SUBMIT & SAVE - ALL CANCEL/WATERMARK REMOVED) */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-start gap-4 pt-5 border-t border-[#16233b]">
-              {onCancel && (
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-slate-600 text-slate-300 text-sm font-semibold transition-colors hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-              )}
               {/* Submit AMR Case Button */}
               <button
                 type="submit"

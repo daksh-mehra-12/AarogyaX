@@ -175,12 +175,6 @@ function AlertBanner({ alert }: { alert: Alert }) {
 
 const EMPTY_ENTRY: DrugEntry = { drug: "", dose: "", route: "IV", days: "", culture: "not-available", resistance: "", prevDrug: "none" };
 
-const DEMO_ENTRIES: DrugEntry[] = [
-  { drug: "Meropenem",               dose: "3",    route: "IV",    days: "7",  culture: "available",     resistance: "45", prevDrug: "Piperacillin-Tazobactam" },
-  { drug: "Piperacillin-Tazobactam", dose: "13.5", route: "IV",    days: "4",  culture: "not-available", resistance: "30", prevDrug: "none" },
-  { drug: "Ciprofloxacin",           dose: "1",    route: "PO",    days: "10", culture: "available",     resistance: "75", prevDrug: "Ceftriaxone" },
-];
-
 // ── Custom tooltip for charts ─────────────────────────────────────────────────
 function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
@@ -208,6 +202,8 @@ function StatPill({ label, value, color, sub }: { label: string; value: string |
   );
 }
 
+// ── Monitored stewardship drugs ───────────────────────────────────────────────
+
 const TREND_DRUGS: { key: string; color: string; gradId: string; policy: PolicyLevel }[] = [
   { key: "Pip-Tazo",      color: "#f59e0b", gradId: "gPipTazo",  policy: "semi" },
   { key: "Ciprofloxacin", color: "#10b981", gradId: "gCipro",    policy: "open" },
@@ -220,7 +216,7 @@ function TrendTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
     <div className="rounded-lg border border-border bg-card p-3 shadow-md text-xs min-w-[160px]">
-      <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">{label} 2025–26</p>
+      <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">{label}</p>
       {[...payload].reverse().map((p: any) => (
         <div key={p.dataKey} className="flex items-center justify-between gap-4 py-0.5">
           <span className="flex items-center gap-1.5">
@@ -230,7 +226,7 @@ function TrendTooltip({ active, payload, label }: any) {
           <span className="font-mono font-bold" style={{ color: p.color }}>{p.value}</span>
         </div>
       ))}
-      <p className="text-[10px] text-muted-foreground mt-2 border-t border-border pt-1.5">DDD / 100 bed-days</p>
+      <p className="text-[10px] text-muted-foreground mt-2 border-t border-border pt-1.5">Logged Clinical Cases</p>
     </div>
   );
 }
@@ -242,7 +238,7 @@ export default function Stewardship() {
   const { data: casesData } = useListCases({ page: 1, limit: 200 });
   const dbCases = casesData?.cases ?? [];
 
-  const [entries, setEntries] = React.useState<DrugEntry[]>(DEMO_ENTRIES.map(e => ({ ...e })));
+  const [entries, setEntries] = React.useState<DrugEntry[]>([{ ...EMPTY_ENTRY }]);
   const [dotDrug, setDotDrug] = React.useState("");
   const [dotDays, setDotDays] = React.useState("");
   const [dddDrug, setDddDrug] = React.useState("");
@@ -273,60 +269,36 @@ export default function Stewardship() {
 
   const canOverride = role === "consultant" || role === "admin";
 
-  // Compute dynamic monthly trend data based on real system cases in database
+  // Compute monthly antibiotic trend strictly from real cases in database (zero fake baselines)
   const dynamicTrendData = React.useMemo(() => {
-    const monthNames = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
-    
-    const monthlyMap: Record<string, { Meropenem: number; "Pip-Tazo": number; Ciprofloxacin: number; Vancomycin: number; Colistin: number }> = {
-      Apr: { Meropenem: 18, "Pip-Tazo": 42, Ciprofloxacin: 35, Vancomycin: 12, Colistin: 4 },
-      May: { Meropenem: 21, "Pip-Tazo": 38, Ciprofloxacin: 30, Vancomycin: 14, Colistin: 5 },
-      Jun: { Meropenem: 19, "Pip-Tazo": 45, Ciprofloxacin: 33, Vancomycin: 11, Colistin: 3 },
-      Jul: { Meropenem: 26, "Pip-Tazo": 40, Ciprofloxacin: 28, Vancomycin: 16, Colistin: 6 },
-      Aug: { Meropenem: 30, "Pip-Tazo": 44, Ciprofloxacin: 31, Vancomycin: 18, Colistin: 8 },
-      Sep: { Meropenem: 28, "Pip-Tazo": 50, Ciprofloxacin: 36, Vancomycin: 15, Colistin: 7 },
-      Oct: { Meropenem: 34, "Pip-Tazo": 48, Ciprofloxacin: 29, Vancomycin: 20, Colistin: 9 },
-      Nov: { Meropenem: 32, "Pip-Tazo": 53, Ciprofloxacin: 34, Vancomycin: 22, Colistin: 11 },
-      Dec: { Meropenem: 29, "Pip-Tazo": 46, Ciprofloxacin: 38, Vancomycin: 19, Colistin: 8 },
-      Jan: { Meropenem: 37, "Pip-Tazo": 55, Ciprofloxacin: 32, Vancomycin: 24, Colistin: 13 },
-      Feb: { Meropenem: 35, "Pip-Tazo": 51, Ciprofloxacin: 27, Vancomycin: 21, Colistin: 10 },
-      Mar: { Meropenem: 40, "Pip-Tazo": 58, Ciprofloxacin: 30, Vancomycin: 26, Colistin: 14 },
-    };
+    if (dbCases.length === 0) return [];
+    const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const monthlyMap: Record<string, { Meropenem: number; "Pip-Tazo": number; Ciprofloxacin: number; Vancomycin: number; Colistin: number }> = {};
 
     dbCases.forEach((c) => {
-      const recDrug = c.prediction?.recommendedDrug || c.priorAntibioticsList || "";
+      const recDrug = `${c.prediction?.recommendedDrug || ""} ${c.priorAntibioticsList || ""}`;
       const createdAt = c.createdAt ? new Date(c.createdAt) : new Date();
-      const monthAbbr = monthNames[createdAt.getMonth()];
-      
-      if (monthlyMap[monthAbbr]) {
-        if (recDrug.includes("Meropenem")) {
-          monthlyMap[monthAbbr].Meropenem += 8;
-        }
-        if (recDrug.includes("Piperacillin") || recDrug.includes("Tazobactam") || recDrug.includes("Pip")) {
-          monthlyMap[monthAbbr]["Pip-Tazo"] += 10;
-        }
-        if (recDrug.includes("Ciprofloxacin")) {
-          monthlyMap[monthAbbr].Ciprofloxacin += 6;
-        }
-        if (recDrug.includes("Vancomycin")) {
-          monthlyMap[monthAbbr].Vancomycin += 5;
-        }
-        if (recDrug.includes("Colistin")) {
-          monthlyMap[monthAbbr].Colistin += 4;
-        }
-        if (c.severity === "severe" || c.icuStatus) {
-          monthlyMap[monthAbbr].Meropenem += 5;
-          monthlyMap[monthAbbr].Colistin += 3;
-        }
+      const monthKey = `${monthNames[createdAt.getMonth()]} ${createdAt.getFullYear()}`;
+
+      if (!monthlyMap[monthKey]) {
+        monthlyMap[monthKey] = { Meropenem: 0, "Pip-Tazo": 0, Ciprofloxacin: 0, Vancomycin: 0, Colistin: 0 };
       }
+      if (recDrug.includes("Meropenem")) monthlyMap[monthKey].Meropenem += 1;
+      if (recDrug.includes("Piperacillin") || recDrug.includes("Tazobactam") || recDrug.includes("Pip")) {
+        monthlyMap[monthKey]["Pip-Tazo"] += 1;
+      }
+      if (recDrug.includes("Ciprofloxacin")) monthlyMap[monthKey].Ciprofloxacin += 1;
+      if (recDrug.includes("Vancomycin")) monthlyMap[monthKey].Vancomycin += 1;
+      if (recDrug.includes("Colistin")) monthlyMap[monthKey].Colistin += 1;
     });
 
-    return monthNames.map((m) => ({
-      month: m,
-      ...monthlyMap[m],
+    return Object.entries(monthlyMap).map(([month, counts]) => ({
+      month,
+      ...counts,
     }));
   }, [dbCases]);
 
-  // ── Chart data derived from form entries + system cases ──────────────────────
+  // ── Chart data derived strictly from clinician form entries & real database cases ──
   const chartData = React.useMemo(() => {
     const map: Record<string, { fullName: string; DOT: number; DDD: number; policy: PolicyLevel; stdDose: number }> = {};
 
@@ -348,20 +320,20 @@ export default function Stewardship() {
       });
 
     dbCases.forEach(c => {
-      const drug = c.prediction?.recommendedDrug || "Nitrofurantoin";
-      if (DRUG_POLICIES[drug]) {
+      const drug = c.prediction?.recommendedDrug;
+      if (drug && DRUG_POLICIES[drug]) {
         const info = DRUG_POLICIES[drug];
         if (!map[drug]) {
           map[drug] = {
             fullName: drug,
-            DOT: 5,
-            DDD: 1.5,
+            DOT: 1,
+            DDD: 1,
             policy: info.policy,
             stdDose: info.stdDose,
           };
         } else {
-          map[drug].DOT += 2;
-          map[drug].DDD += 0.5;
+          map[drug].DOT += 1;
+          map[drug].DDD += 1;
         }
       }
     });
@@ -433,7 +405,7 @@ export default function Stewardship() {
             </div>
             <div>
               <p className="text-base font-bold text-foreground">Antibiotic Usage Trends</p>
-              <p className="text-xs text-muted-foreground mt-0.5">DDD / 100 bed-days · Apr 2025 – Mar 2026 · Rolling monthly</p>
+              <p className="text-xs text-muted-foreground mt-0.5">Live prescribing counts tracked strictly from logged clinical cases</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -468,44 +440,54 @@ export default function Stewardship() {
             })}
           </div>
 
-          <ResponsiveContainer width="100%" height={260}>
-            {activeTrend === "area" ? (
-              <AreaChart data={dynamicTrendData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} width={30} />
-                <Tooltip content={<TrendTooltip />} />
-                {TREND_DRUGS.filter(d => visibleDrugs.has(d.key)).map(d => (
-                  <Area key={d.key} type="monotone" dataKey={d.key}
-                    stroke={d.color} strokeWidth={2}
-                    fill={d.color} fillOpacity={0.1}
-                    dot={false} activeDot={{ r: 5, strokeWidth: 0, fill: d.color }}
-                  />
-                ))}
-              </AreaChart>
-            ) : (
-              <LineChart data={dynamicTrendData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} width={30} />
-                <Tooltip content={<TrendTooltip />} />
-                {TREND_DRUGS.filter(d => visibleDrugs.has(d.key)).map(d => (
-                  <Line key={d.key} type="monotone" dataKey={d.key}
-                    stroke={d.color} strokeWidth={2}
-                    dot={{ r: 3, fill: d.color, strokeWidth: 0 }}
-                    activeDot={{ r: 5, strokeWidth: 2, stroke: d.color, fill: "#FFFFFF" }}
-                  />
-                ))}
-              </LineChart>
-            )}
-          </ResponsiveContainer>
+          {dynamicTrendData.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-52 gap-2 rounded-lg border border-dashed border-border bg-muted/20 p-6 text-center text-muted-foreground">
+              <TrendingUp className="h-7 w-7 opacity-40" />
+              <p className="text-xs font-semibold text-foreground">No Antibiotic Usage Trends Yet</p>
+              <p className="text-[11px] max-w-md">
+                Monthly antibiotic usage trends will appear automatically as clinical cases and stewardship recommendations are logged in the system.
+              </p>
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              {activeTrend === "area" ? (
+                <AreaChart data={dynamicTrendData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} width={30} />
+                  <Tooltip content={<TrendTooltip />} />
+                  {TREND_DRUGS.filter(d => visibleDrugs.has(d.key)).map(d => (
+                    <Area key={d.key} type="monotone" dataKey={d.key}
+                      stroke={d.color} strokeWidth={2}
+                      fill={d.color} fillOpacity={0.1}
+                      dot={false} activeDot={{ r: 5, strokeWidth: 0, fill: d.color }}
+                    />
+                  ))}
+                </AreaChart>
+              ) : (
+                <LineChart data={dynamicTrendData} margin={{ top: 10, right: 16, left: -10, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} width={30} />
+                  <Tooltip content={<TrendTooltip />} />
+                  {TREND_DRUGS.filter(d => visibleDrugs.has(d.key)).map(d => (
+                    <Line key={d.key} type="monotone" dataKey={d.key}
+                      stroke={d.color} strokeWidth={2}
+                      dot={{ r: 3, fill: d.color, strokeWidth: 0 }}
+                      activeDot={{ r: 5, strokeWidth: 2, stroke: d.color, fill: "#FFFFFF" }}
+                    />
+                  ))}
+                </LineChart>
+              )}
+            </ResponsiveContainer>
+          )}
 
-          <div className="grid grid-cols-5 gap-2 pt-2">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 pt-2">
             {TREND_DRUGS.map(d => {
               const vals = dynamicTrendData.map(r => (r as any)[d.key] as number);
-              const latest = vals[vals.length - 1];
-              const prev = vals[vals.length - 2];
-              const delta = latest - prev;
+              const latest = vals.length > 0 ? vals[vals.length - 1] : 0;
+              const prev = vals.length > 1 ? vals[vals.length - 2] : 0;
+              const delta = vals.length > 1 ? latest - prev : 0;
               const on = visibleDrugs.has(d.key);
               return (
                 <div key={d.key} onClick={() => toggleDrug(d.key)}
@@ -514,9 +496,9 @@ export default function Stewardship() {
                   }`}>
                   <p className="text-xs font-semibold text-muted-foreground truncate">{d.key}</p>
                   <p className="text-xl font-bold font-mono mt-0.5" style={{ color: d.color }}>{latest}</p>
-                  <div className={`flex items-center justify-center gap-0.5 text-[11px] mt-1 font-semibold ${delta > 0 ? "text-red-500" : "text-emerald-600"}`}>
-                    {delta > 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                    {delta > 0 ? "+" : ""}{delta}
+                  <div className={`flex items-center justify-center gap-0.5 text-[11px] mt-1 font-semibold ${delta > 0 ? "text-red-500" : delta < 0 ? "text-emerald-600" : "text-muted-foreground"}`}>
+                    {delta > 0 ? <TrendingUp className="h-3 w-3" /> : delta < 0 ? <TrendingDown className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
+                    {vals.length > 1 ? `${delta > 0 ? "+" : ""}${delta}` : "0"}
                   </div>
                 </div>
               );
@@ -652,10 +634,6 @@ export default function Stewardship() {
                 <Button type="button" variant="outline" className="flex-1 border-dashed text-xs h-9 rounded-md"
                   onClick={() => setEntries(p => [...p, { ...EMPTY_ENTRY }])}>
                   + Add Another Drug
-                </Button>
-                <Button type="button" variant="ghost" className="text-xs h-9 text-muted-foreground hover:text-foreground"
-                  onClick={() => setEntries(DEMO_ENTRIES.map(e => ({ ...e })))}>
-                  Load Example
                 </Button>
                 <Button type="button" variant="ghost" className="text-xs h-9 text-muted-foreground hover:text-red-500"
                   onClick={() => setEntries([{ ...EMPTY_ENTRY }])}>

@@ -8,6 +8,7 @@ import {
   evaluatePatientVitals,
   getInitialPatientVitals,
   buildVitalSparklineSeries,
+  buildVitalSignsTimeline,
 } from "./patient-vitals";
 
 test("parseBloodPressure parses standard systolic/diastolic strings and rejects invalid values", () => {
@@ -134,4 +135,23 @@ test("buildVitalSparklineSeries returns chronological genuine readings up to las
   assert.equal(series[4].bpAbnormal, true);
   assert.equal(series[4].hrAbnormal, true);
 });
+
+test("buildVitalSignsTimeline sorts historical vitals chronologically and computes clinical stability summary", () => {
+  const summary = buildVitalSignsTimeline([
+    { id: 3, bloodPressure: "122/78", heartRate: 76, temperature: 37.0, createdAt: "2026-11-15 10:00:00" },
+    { id: 2, bloodPressure: "136/88", heartRate: 96, temperature: 37.9, createdAt: "2026-11-15 06:00:00" },
+    { id: 1, bloodPressure: "148/94", heartRate: 110, temperature: 38.6, createdAt: "2026-11-15 02:00:00" },
+  ]);
+
+  assert.equal(summary.totalReadings, 3);
+  assert.equal(summary.stableCount, 1);
+  assert.equal(summary.unstableCount, 2);
+  assert.equal(summary.latestStatus, "Stable");
+  assert.equal(summary.points[0].systolic, 148);
+  assert.equal(summary.points[0].stabilityStatus, "Unstable");
+  assert.equal(summary.points[2].systolic, 122);
+  assert.equal(summary.points[2].stabilityStatus, "Stable");
+  assert.equal(summary.avgSystolic, 135);
+});
+
 

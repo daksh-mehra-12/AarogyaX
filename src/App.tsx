@@ -1,26 +1,24 @@
 import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/hooks/use-auth";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AppLayout } from "@/components/layout";
 import { setAuthTokenGetter } from "@/api";
 import { getAccess, getLimitedMsg, ROLE_LABELS, ROLE_COLORS, AppRole } from "@/lib/access";
+import { ErrorBoundary } from "@/components/error-boundary";
 import * as React from "react";
 
 import NotFound from "@/pages/not-found";
 import Login from "@/pages/login";
 import Register from "@/pages/register";
 import Dashboard from "@/pages/dashboard";
-import { BreadcrumbProvider } from "@/components/workspace-breadcrumbs";
 import Patients from "@/pages/patients/index";
 import NewPatient from "@/pages/patients/new";
 import PatientDetail from "@/pages/patients/[id]";
 import Cases from "@/pages/cases/index";
 import NewCase from "@/pages/cases/new";
 import CaseDetail from "@/pages/cases/[id]";
-import AmrReportPage from "@/pages/amr-report";
 import AdrReports from "@/pages/adr/index";
 import NewAdrReport from "@/pages/adr/new";
 import AdrDetail from "@/pages/adr/[id]";
@@ -30,18 +28,30 @@ import Reports from "@/pages/reports/index";
 import AiAssistant from "@/pages/ai/index";
 import AmrHistoryPage from "@/pages/amr-history/index";
 import NewAmrRecordPage from "@/pages/amr/new";
+import PredictAndAntibiogramPage from "@/pages/predict/index";
 import Settings from "@/pages/settings/index";
 
 const queryClient = new QueryClient();
 
 setAuthTokenGetter(() => localStorage.getItem("aarogya_token"));
 
+function SessionSyncScreen() {
+  return (
+    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-slate-950 text-slate-200 gap-3">
+      <div className="h-8 w-8 rounded-full border-2 border-teal-400 border-t-transparent animate-spin" />
+      <p className="text-xs tracking-wide text-slate-400">Validating clinical session...</p>
+    </div>
+  );
+}
+
 function RootRedirect() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, authReady } = useAuth();
   const [, setLocation] = useLocation();
   React.useEffect(() => {
+    if (!authReady) return;
     setLocation(isAuthenticated ? "/dashboard" : "/login");
-  }, [isAuthenticated, setLocation]);
+  }, [authReady, isAuthenticated, setLocation]);
+  if (!authReady) return <SessionSyncScreen />;
   return null;
 }
 
@@ -82,7 +92,7 @@ function AccessDenied({ role }: { role: string }) {
 }
 
 // ── Limited access banner ─────────────────────────────────────────────────────
-function LimitedBanner({ message }: { message: string }) {
+function LimitedBanner({ message }: { message: string; role?: string }) {
   return (
     <div className="mb-4 flex items-start gap-3 rounded-lg px-4 py-3 text-sm"
       style={{ background: "rgba(245,158,11,0.08)", border: "1px solid rgba(245,158,11,0.3)", color: "#fcd34d" }}>
@@ -97,13 +107,14 @@ function LimitedBanner({ message }: { message: string }) {
 
 // ── Role-aware ProtectedRoute ─────────────────────────────────────────────────
 function ProtectedRoute({ component: Component, ...rest }: { component: React.ComponentType<any>; [key: string]: any }) {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, authReady, user } = useAuth();
   const [location, setLocation] = useLocation();
 
   React.useEffect(() => {
-    if (!isAuthenticated) setLocation("/login");
-  }, [isAuthenticated, setLocation]);
+    if (authReady && !isAuthenticated) setLocation("/login");
+  }, [authReady, isAuthenticated, setLocation]);
 
+  if (!authReady) return <SessionSyncScreen />;
   if (!isAuthenticated) return null;
 
   const access = getAccess(user?.role, location);
@@ -120,7 +131,7 @@ function ProtectedRoute({ component: Component, ...rest }: { component: React.Co
   return (
     <AppLayout>
       {access === "limited" && limitedMsg && (
-        <LimitedBanner message={limitedMsg} />
+        <LimitedBanner message={limitedMsg} role={user?.role ?? ""} />
       )}
       <Component {...rest} />
     </AppLayout>
@@ -143,9 +154,10 @@ function Router() {
       <Route path="/cases/new"><ProtectedRoute component={NewCase} /></Route>
       <Route path="/cases/:id"><ProtectedRoute component={CaseDetail} /></Route>
 
-      <Route path="/amr-report"><ProtectedRoute component={AmrReportPage} /></Route>
       <Route path="/amr-history"><ProtectedRoute component={AmrHistoryPage} /></Route>
       <Route path="/amr/new"><ProtectedRoute component={NewAmrRecordPage} /></Route>
+      <Route path="/predict"><ProtectedRoute component={PredictAndAntibiogramPage} /></Route>
+      <Route path="/antibiogram"><ProtectedRoute component={PredictAndAntibiogramPage} /></Route>
 
       <Route path="/adr"><ProtectedRoute component={AdrReports} /></Route>
       <Route path="/adr/new"><ProtectedRoute component={NewAdrReport} /></Route>
@@ -165,20 +177,18 @@ function Router() {
 
 function App() {
   return (
-    <ThemeProvider defaultTheme="light" attribute="class">
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <TooltipProvider>
-            <BreadcrumbProvider>
-              <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-                <Router />
-              </WouterRouter>
-              <Toaster />
-            </BreadcrumbProvider>
-          </TooltipProvider>
-        </AuthProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
+    <ErrorBoundary>
+      <ThemeProvider defaultTheme="light" attribute="class">
+        <QueryClientProvider client={queryClient}>
+          <AuthProvider>
+            <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+              <Router />
+            </WouterRouter>
+            <Toaster />
+          </AuthProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
   );
 }
 

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import User, Patient, Case, Prediction, ADRReport, AmrRecord, PatientVital
+from models import User, Patient, Case, Prediction, ADRReport, AmrRecord, PatientVital, CaseNote
 from schemas import PatientCreate, PatientListResponse, PatientVitalCreate
 from auth import require_role
 
@@ -24,7 +24,29 @@ def get_patients(
             (Patient.name.ilike(s)) | (Patient.patient_id.ilike(s)) | (Patient.region.ilike(s))
         )
     patients = query.order_by(Patient.created_at.desc()).all()
-    patient_list = [p.to_dict() for p in patients]
+    patient_list = []
+    for p in patients:
+        p_dict = p.to_dict()
+        amr_records = (
+            db.query(AmrRecord)
+            .filter(AmrRecord.patient_id == p.id)
+            .order_by(AmrRecord.created_at.desc(), AmrRecord.id.desc())
+            .all()
+        )
+        cases = (
+            db.query(Case)
+            .filter(Case.patient_id == p.id)
+            .order_by(Case.created_at.desc(), Case.id.desc())
+            .all()
+        )
+        amr_dicts = [r.to_dict() for r in amr_records]
+        case_dicts = [c.to_dict() for c in cases]
+        p_dict["amrRecords"] = amr_dicts
+        p_dict["latestAmrRecord"] = amr_dicts[0] if amr_dicts else None
+        p_dict["cases"] = case_dicts
+        p_dict["latestCase"] = case_dicts[0] if case_dicts else None
+        patient_list.append(p_dict)
+
     return {
         "patients": patient_list,
         "total": len(patient_list)
@@ -215,6 +237,7 @@ def delete_patient(
     cases = db.query(Case).filter(Case.patient_id == patient_id).all()
     for c in cases:
         db.query(Prediction).filter(Prediction.case_id == c.id).delete()
+        db.query(CaseNote).filter(CaseNote.case_id == c.id).delete()
     db.query(Case).filter(Case.patient_id == patient_id).delete()
     db.query(ADRReport).filter(ADRReport.patient_id == patient_id).delete()
     db.query(PatientVital).filter(PatientVital.patient_id == patient_id).delete()

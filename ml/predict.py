@@ -265,16 +265,6 @@ for name, fpath in _MODEL_FILES.items():
 _METADATA = load_metadata()
 
 
-def reload_models():
-    global _LOADED_MODELS, _METADATA
-    _LOADED_MODELS = {}
-    for name, fpath in _MODEL_FILES.items():
-        p = load_model_payload(fpath)
-        if p:
-            _LOADED_MODELS[name] = p
-    _METADATA = load_metadata()
-
-
 def _infer_single(pipeline, inf_type: str, organism: str, antibiotic: str, sensitivity: float):
     input_df = pd.DataFrame([{
         'Infection': inf_type,

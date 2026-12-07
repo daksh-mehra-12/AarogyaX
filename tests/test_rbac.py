@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.join(PROJECT_ROOT, "backend"))
 
 from main import app
 from database import SessionLocal
-from models import User, Patient, Case, Prediction
+from models import User
 
 class TestRBAC(unittest.TestCase):
     def setUp(self):

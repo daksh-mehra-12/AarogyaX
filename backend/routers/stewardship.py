@@ -53,12 +53,16 @@ def send_real_email(recipient_emails: List[str], subject: str, html_body: str, p
 
 @router.get("/api/stewardship")
 def get_stewardship(
-    current_user: User = Depends(require_role("junior", "consultant", "admin"))
+    current_user: User = Depends(require_role("junior", "consultant", "admin")),
+    db: Session = Depends(get_db)
 ):
+    total_cases = db.query(Case).count()
+    evaluated_cases = db.query(Case).filter(Case.prediction != None).count()
+    compliance_rate = round((evaluated_cases / total_cases) * 100, 1) if total_cases > 0 else 0.0
     return {
         "status": "active",
         "editable": current_user.role in ["consultant", "admin"],
-        "complianceRate": 92.4,
+        "complianceRate": compliance_rate,
         "restrictedDrugs": ["Meropenem", "Colistin", "Vancomycin", "Ceftazidime-Avibactam"],
         "protocolVersion": "2026.2"
     }

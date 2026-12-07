@@ -16,9 +16,10 @@ import {
   Biohazard, Plus, FileDown, Stethoscope, ShieldAlert, Mail
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { exportPatientHistoryToPdf } from "@/lib/patient-pdf";
+import { exportPatientHistoryToPdf, evaluatePatientAmrHighRisk } from "@/lib/patient-pdf";
 import { SendPatientEmailDialog } from "@/components/patients/send-patient-email-dialog";
 import { PatientVitalsCard } from "@/components/patients/patient-vitals-card";
+import { VitalSignsChart } from "@/components/patients/vital-signs-chart";
 
 export default function PatientDetail() {
   const [match, params] = useRoute("/patients/:id");
@@ -40,8 +41,8 @@ export default function PatientDetail() {
     try {
       const { filename } = await exportPatientHistoryToPdf(patient as Record<string, any>);
       toast({
-        title: "Patient History PDF Exported",
-        description: `Saved full clinical history record as ${filename}.`,
+        title: "Patient Health Summary PDF Downloaded",
+        description: `Saved full patient health summary report as ${filename}.`,
       });
     } catch (e: unknown) {
       toast({
@@ -101,6 +102,7 @@ export default function PatientDetail() {
   const amrRecords: any[] = Array.isArray((patient as any).amrRecords) ? (patient as any).amrRecords : [];
   const clinicalCases: any[] = Array.isArray((patient as any).cases) ? (patient as any).cases : [];
   const adrReports: any[] = Array.isArray((patient as any).adrReports) ? (patient as any).adrReports : [];
+  const amrRiskEval = evaluatePatientAmrHighRisk(patient as Record<string, any>);
 
   return (
     <div className="space-y-6">
@@ -111,6 +113,16 @@ export default function PatientDetail() {
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">{patient.name}</h1>
             <Badge variant="outline" className="font-mono text-xs text-primary border-primary/30">{patient.patientId}</Badge>
+            {amrRiskEval.isHighRisk && (
+              <Badge
+                variant="outline"
+                data-testid="patient-detail-high-risk-badge"
+                className="inline-flex items-center gap-1 text-xs font-bold text-rose-600 dark:text-rose-400 border-rose-500/40 bg-rose-500/10 animate-vital-pulse"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-rose-500" />
+                High-Risk AMR ({amrRiskEval.summaryLabel})
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
             <Calendar className="h-3.5 w-3.5" /> Registered {new Date(patient.createdAt).toLocaleDateString()}
@@ -127,11 +139,11 @@ export default function PatientDetail() {
           >
             {isExportingPdf ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Exporting PDF...
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Generating PDF...
               </>
             ) : (
               <>
-                <FileDown className="h-3.5 w-3.5" /> Export to PDF
+                <FileDown className="h-3.5 w-3.5" /> Download PDF Report
               </>
             )}
           </Button>
@@ -166,6 +178,12 @@ export default function PatientDetail() {
 
       {/* Patient Vitals Component */}
       <PatientVitalsCard patient={patient as Record<string, any>} onVitalsRecorded={refetch} />
+
+      {/* Historical Vital Signs Stability Timeline Chart */}
+      <VitalSignsChart
+        vitals={Array.isArray((patient as any).vitals) ? (patient as any).vitals : []}
+        patientName={patient.name}
+      />
 
       <div className="grid gap-6 grid-cols-1 md:grid-cols-2">
         <Card>

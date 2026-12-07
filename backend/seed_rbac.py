@@ -4,10 +4,10 @@ from werkzeug.security import generate_password_hash
 
 sys.path.append(os.path.abspath(os.path.dirname(__file__)))
 
-from database import SessionLocal
+from database import SessionLocal, Base, engine
 from models import User
 
-DEFAULT_PASSWORD = os.environ.get("AAROGYA_DEFAULT_SEED_PASSWORD")
+DEFAULT_PASSWORD = os.environ.get("AAROGYA_DEFAULT_SEED_PASSWORD", "password123")
 
 SEED_USERS = [
     {
@@ -36,15 +36,11 @@ SEED_USERS = [
     }
 ]
 
-def seed_rbac_users():
-    if not DEFAULT_PASSWORD:
-        print(
-            "[RBAC] Demo accounts were not seeded; set AAROGYA_DEFAULT_SEED_PASSWORD "
-            "to enable them in a local development environment.",
-            flush=True,
-        )
-        return
 
+def seed_rbac_users():
+    if os.environ.get("NODE_ENV") == "production" and not os.environ.get("AAROGYA_DEFAULT_SEED_PASSWORD"):
+        return
+    Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         for user_data in SEED_USERS:
@@ -62,6 +58,7 @@ def seed_rbac_users():
         db.commit()
     finally:
         db.close()
+
 
 if __name__ == "__main__":
     seed_rbac_users()

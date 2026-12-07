@@ -23,6 +23,18 @@ class AuthResponse(BaseModel):
     token: str
     user: UserResponse
 
+class FirebaseAuthRequest(BaseModel):
+    idToken: str
+    role: Optional[str] = None
+    defaultRole: Optional[str] = None
+    name: Optional[str] = None
+
+class CloudSyncHydrateRequest(BaseModel):
+    patients: Optional[List[Dict[str, Any]]] = []
+    cases: Optional[List[Dict[str, Any]]] = []
+    amrRecords: Optional[List[Dict[str, Any]]] = []
+    adrReports: Optional[List[Dict[str, Any]]] = []
+
 # ── Patient Schemas ──────────────────────────────────────────────────────────
 class PatientCreate(BaseModel):
     patientId: Optional[str] = None
@@ -36,22 +48,6 @@ class PatientCreate(BaseModel):
     ckd: Optional[bool] = False
     pregnancy: Optional[bool] = False
     immunocompromised: Optional[bool] = False
-
-class PatientResponse(BaseModel):
-    id: int
-    patientId: str
-    name: str
-    age: int
-    gender: str
-    weight: Optional[float] = None
-    region: Optional[str] = None
-    bloodGroup: Optional[str] = None
-    diabetes: bool = False
-    ckd: bool = False
-    pregnancy: bool = False
-    immunocompromised: bool = False
-    createdBy: Optional[int] = None
-    createdAt: Optional[str] = None
 
 class PatientListResponse(BaseModel):
     patients: List[Dict[str, Any]]
@@ -97,6 +93,9 @@ class CaseUpdate(BaseModel):
     cultureResult: Optional[str] = None
     organism: Optional[str] = None
 
+class CaseNoteCreate(BaseModel):
+    content: str
+
 class CaseListResponse(BaseModel):
     cases: List[Dict[str, Any]]
     total: int
@@ -133,17 +132,6 @@ class ADRUpdate(BaseModel):
 class ADRListResponse(BaseModel):
     reports: List[Dict[str, Any]]
     total: int
-
-# ── AI Assistant Schemas ─────────────────────────────────────────────────────
-class ChatRequest(BaseModel):
-    query: Optional[str] = None
-    message: Optional[str] = None
-    prompt: Optional[str] = None
-
-class ChatResponse(BaseModel):
-    response: str
-    source: str
-    timestamp: str
 
 # ── Email Schemas ────────────────────────────────────────────────────────────
 class EmailRequest(BaseModel):
@@ -204,3 +192,4 @@ class AmrHistoryResponse(BaseModel):
     page: int
     limit: int
     pages: int
+

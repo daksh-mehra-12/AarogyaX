@@ -1,0 +1,313 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ── Global Hardened Primitives ──────────────────────────────────────────
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'dakshmehra817@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptionalNumber(data, key) {
+      return !(key in data) || data[key] is number;
+    }
+
+    // ── Validation Blueprints (No existing()/diff() inside helpers) ─────────
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.name, 120) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.role in ['intern', 'junior', 'consultant', 'admin'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPatient(data) {
+      return data.keys().hasAll(['ownerUid', 'patientId', 'name', 'age', 'gender', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid', 'patientId', 'name', 'age', 'gender', 'weight',
+          'region', 'bloodGroup', 'diabetes', 'ckd', 'pregnancy',
+          'immunocompromised', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isNonEmptyString(data.patientId, 64) &&
+        isNonEmptyString(data.name, 120) &&
+        data.age is int && data.age >= 0 && data.age <= 150 &&
+        isNonEmptyString(data.gender, 32) &&
+        isOptionalNumber(data, 'weight') &&
+        isOptionalString(data, 'region', 100) &&
+        isOptionalString(data, 'bloodGroup', 16) &&
+        isOptionalBool(data, 'diabetes') &&
+        isOptionalBool(data, 'ckd') &&
+        isOptionalBool(data, 'pregnancy') &&
+        isOptionalBool(data, 'immunocompromised') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidClinicalCase(data) {
+      return data.keys().hasAll(['ownerUid', 'caseNumber', 'infectionType', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid', 'caseNumber', 'patientExternalId', 'patientName',
+          'infectionType', 'severity', 'organism', 'status',
+          'icuStatus', 'priorAntibiotics', 'clinicalNotes',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isNonEmptyString(data.caseNumber, 64) &&
+        isOptionalString(data, 'patientExternalId', 64) &&
+        isOptionalString(data, 'patientName', 120) &&
+        isNonEmptyString(data.infectionType, 100) &&
+        isOptionalString(data, 'severity', 40) &&
+        isOptionalString(data, 'organism', 150) &&
+        data.status in ['open', 'in_progress', 'resolved', 'closed'] &&
+        isOptionalBool(data, 'icuStatus') &&
+        isOptionalBool(data, 'priorAntibiotics') &&
+        isOptionalString(data, 'clinicalNotes', 4000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAmrRecord(data) {
+      return data.keys().hasAll(['ownerUid', 'recordId', 'specimenType', 'collectionDate', 'organism', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid', 'recordId', 'patientExternalId', 'specimenType',
+          'collectionDate', 'organism', 'cultureResult', 'department',
+          'laboratoryNotes', 'predictedRisk', 'recommendedDrug',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isNonEmptyString(data.recordId, 64) &&
+        isOptionalString(data, 'patientExternalId', 64) &&
+        isNonEmptyString(data.specimenType, 64) &&
+        isNonEmptyString(data.collectionDate, 32) &&
+        isNonEmptyString(data.organism, 150) &&
+        isOptionalString(data, 'cultureResult', 64) &&
+        isOptionalString(data, 'department', 100) &&
+        isOptionalString(data, 'laboratoryNotes', 4000) &&
+        isOptionalString(data, 'predictedRisk', 32) &&
+        isOptionalString(data, 'recommendedDrug', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdrReport(data) {
+      return data.keys().hasAll(['ownerUid', 'reportNumber', 'drugName', 'reactionDescription', 'severity', 'outcome', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid', 'reportNumber', 'drugName', 'reactionDescription',
+          'severity', 'outcome', 'onsetDate', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerUid) &&
+        isNonEmptyString(data.reportNumber, 64) &&
+        isNonEmptyString(data.drugName, 150) &&
+        isNonEmptyString(data.reactionDescription, 2000) &&
+        isNonEmptyString(data.severity, 40) &&
+        isNonEmptyString(data.outcome, 64) &&
+        isOptionalString(data, 'onsetDate', 32) &&
+        data.status in ['submitted', 'reviewed', 'closed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ── /users/{userId} (PII Isolated: Owner or Admin Only) ─────────────────
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isBootstrapAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        userId == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role in ['intern', 'junior', 'consultant'] || isBootstrapAdmin());
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().email == existing().email &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ── /patients/{patientId} ───────────────────────────────────────────────
+    match /patients/{patientId} {
+      allow get: if isValidId(patientId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isBootstrapAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(patientId) &&
+        isValidPatient(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(patientId) &&
+        isValidPatient(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'age', 'gender', 'weight', 'region', 'bloodGroup',
+              'diabetes', 'ckd', 'pregnancy', 'immunocompromised', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(patientId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // ── /cases/{caseId} ─────────────────────────────────────────────────────
+    match /cases/{caseId} {
+      allow get: if isValidId(caseId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isBootstrapAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(caseId) &&
+        isValidClinicalCase(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(caseId) &&
+        isValidClinicalCase(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            existing().status != 'closed' && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['organism', 'severity', 'clinicalNotes', 'status', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(caseId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // ── /amrRecords/{recordId} ──────────────────────────────────────────────
+    match /amrRecords/{recordId} {
+      allow get: if isValidId(recordId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isBootstrapAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidAmrRecord(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidAmrRecord(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'specimenType', 'collectionDate', 'organism', 'cultureResult',
+              'department', 'laboratoryNotes', 'predictedRisk', 'recommendedDrug', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(recordId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    // ── /adrReports/{reportId} ──────────────────────────────────────────────
+    match /adrReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isBootstrapAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidAdrReport(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(reportId) &&
+        isValidAdrReport(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().ownerUid == request.auth.uid &&
+            existing().status != 'closed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['outcome', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(reportId) && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+  }
+}

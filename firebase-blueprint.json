@@ -1,0 +1,365 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated clinician profile synchronized across devices via Firebase Auth and Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the clinician."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Display name of the clinician."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified clinical email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["intern", "junior", "consultant", "admin"],
+          "description": "Clinical RBAC role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["uid", "name", "email", "role", "createdAt", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Patient demographic and clinical risk record owned by an authenticated clinician.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the owning clinician."
+        },
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Hospital patient identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Patient full name."
+        },
+        "age": {
+          "type": "integer",
+          "description": "Patient age in years."
+        },
+        "gender": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Patient gender."
+        },
+        "weight": {
+          "type": "number",
+          "description": "Patient weight in kg."
+        },
+        "region": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Geographic region."
+        },
+        "bloodGroup": {
+          "type": "string",
+          "maxLength": 16,
+          "description": "Blood group."
+        },
+        "diabetes": {
+          "type": "boolean",
+          "description": "Diabetes comorbidity flag."
+        },
+        "ckd": {
+          "type": "boolean",
+          "description": "Chronic kidney disease flag."
+        },
+        "pregnancy": {
+          "type": "boolean",
+          "description": "Pregnancy flag."
+        },
+        "immunocompromised": {
+          "type": "boolean",
+          "description": "Immunocompromised status flag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was last updated."
+        }
+      },
+      "required": ["ownerUid", "patientId", "name", "age", "gender", "createdAt", "updatedAt"]
+    },
+    "ClinicalCase": {
+      "title": "ClinicalCase",
+      "description": "Clinical infection and AMR evaluation case owned by an authenticated clinician.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the owning clinician."
+        },
+        "caseNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Case identifier."
+        },
+        "patientExternalId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Associated patient identifier."
+        },
+        "patientName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Associated patient display name."
+        },
+        "infectionType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Type of infection."
+        },
+        "severity": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Severity level."
+        },
+        "organism": {
+          "type": "string",
+          "maxLength": 150,
+          "description": "Isolated pathogen."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "in_progress", "resolved", "closed"],
+          "description": "Lifecycle status of the clinical case."
+        },
+        "icuStatus": {
+          "type": "boolean",
+          "description": "ICU admission flag."
+        },
+        "priorAntibiotics": {
+          "type": "boolean",
+          "description": "Prior antibiotic exposure flag."
+        },
+        "clinicalNotes": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Clinician notes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerUid", "caseNumber", "infectionType", "status", "createdAt", "updatedAt"]
+    },
+    "AmrRecord": {
+      "title": "AmrRecord",
+      "description": "Antimicrobial resistance laboratory surveillance record owned by an authenticated clinician.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the owning clinician."
+        },
+        "recordId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "AMR record identifier."
+        },
+        "patientExternalId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional linked patient ID."
+        },
+        "specimenType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Specimen type."
+        },
+        "collectionDate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Specimen collection date."
+        },
+        "organism": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Identified organism."
+        },
+        "cultureResult": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Culture result."
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Hospital department."
+        },
+        "laboratoryNotes": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Laboratory remarks."
+        },
+        "predictedRisk": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Predicted resistance risk."
+        },
+        "recommendedDrug": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Recommended antimicrobial agent."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerUid", "recordId", "specimenType", "collectionDate", "organism", "createdAt", "updatedAt"]
+    },
+    "AdrReport": {
+      "title": "AdrReport",
+      "description": "Adverse drug reaction pharmacovigilance report owned by an authenticated clinician.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase UID of the owning clinician."
+        },
+        "reportNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ADR report number."
+        },
+        "drugName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150,
+          "description": "Suspected drug name."
+        },
+        "reactionDescription": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Description of adverse drug reaction."
+        },
+        "severity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Reaction severity."
+        },
+        "outcome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Clinical outcome."
+        },
+        "onsetDate": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Reaction onset date."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "reviewed", "closed"],
+          "description": "Report workflow status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["ownerUid", "reportNumber", "drugName", "reactionDescription", "severity", "outcome", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Clinician user profile keyed by Firebase Auth UID (strictly owner/admin readable due to email PII)."
+    },
+    "/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/Patient" },
+      "description": "Patient demographic and clinical risk records isolated per owning clinician."
+    },
+    "/cases/{caseId}": {
+      "schema": { "$ref": "#/entities/ClinicalCase" },
+      "description": "Clinical infection and AMR evaluation cases isolated per owning clinician."
+    },
+    "/amrRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/AmrRecord" },
+      "description": "AMR laboratory surveillance records isolated per owning clinician."
+    },
+    "/adrReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AdrReport" },
+      "description": "Pharmacovigilance ADR reports isolated per owning clinician."
+    }
+  }
+}

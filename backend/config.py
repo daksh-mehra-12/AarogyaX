@@ -1,26 +1,22 @@
 import os
-from dotenv import load_dotenv
-
-PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-load_dotenv(os.path.join(PROJECT_ROOT, ".env"))
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_DB_PATH = os.environ.get("SQLITE_DB_PATH") or os.environ.get("TEST_DB_PATH") or os.path.join(BASE_DIR, "aarogya.db").replace(chr(92), "/")
+DEFAULT_DB_PATH = os.environ.get('TEST_DB_PATH') or os.path.join(BASE_DIR, 'aarogya.db').replace('\\', '/')
+os.makedirs(os.path.dirname(os.path.abspath(DEFAULT_DB_PATH)), exist_ok=True)
 
-raw_db_url = os.environ.get('DATABASE_URL', '')
+raw_db_url = os.environ.get('DATABASE_URL', '').strip()
 if not raw_db_url or raw_db_url.startswith('sqlite:'):
     db_uri = f"sqlite:///{DEFAULT_DB_PATH}"
+elif raw_db_url.startswith('postgres://'):
+    db_uri = raw_db_url.replace('postgres://', 'postgresql://', 1)
 else:
     db_uri = raw_db_url
 
-secret_key = os.environ.get('SECRET_KEY')
-if not secret_key or secret_key.startswith('replace_with_'):
-    raise RuntimeError(
-        "Set SECRET_KEY in the environment or project .env before starting the backend."
-    )
+if os.environ.get("NODE_ENV") == "production" and not os.environ.get("SECRET_KEY"):
+    raise RuntimeError("SECRET_KEY is required in production")
 
 class Config:
-    SECRET_KEY = secret_key
+    SECRET_KEY = os.environ.get('SECRET_KEY', 'aarogya_secret_key_dev_placeholder_32char')
     SQLALCHEMY_DATABASE_URI = db_uri
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SMTP_SERVER = os.environ.get('SMTP_SERVER', 'smtp.gmail.com')
@@ -28,3 +24,4 @@ class Config:
     SMTP_USER = os.environ.get('SMTP_USER', '')
     SMTP_PASSWORD = os.environ.get('SMTP_PASSWORD', '')
     SENDER_EMAIL = os.environ.get('SENDER_EMAIL', '')
+

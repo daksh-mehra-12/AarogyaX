@@ -8,36 +8,6 @@ export interface BreadcrumbSegment {
   icon?: React.ComponentType<{ className?: string }>;
 }
 
-interface BreadcrumbContextType {
-  customSegments: BreadcrumbSegment[] | null;
-  setCustomBreadcrumbs: (segments: BreadcrumbSegment[] | null) => void;
-}
-
-const BreadcrumbContext = React.createContext<BreadcrumbContextType>({
-  customSegments: null,
-  setCustomBreadcrumbs: () => {},
-});
-
-export function BreadcrumbProvider({ children }: { children: React.ReactNode }) {
-  const [customSegments, setCustomBreadcrumbs] = React.useState<BreadcrumbSegment[] | null>(null);
-  const [location] = useLocation();
-
-  // Reset custom segments when location changes unless overridden by the new page
-  React.useEffect(() => {
-    setCustomBreadcrumbs(null);
-  }, [location]);
-
-  return (
-    <BreadcrumbContext.Provider value={{ customSegments, setCustomBreadcrumbs }}>
-      {children}
-    </BreadcrumbContext.Provider>
-  );
-}
-
-export function useWorkspaceBreadcrumbs() {
-  return React.useContext(BreadcrumbContext);
-}
-
 /**
  * Derives default hierarchical breadcrumb segments from current pathname
  */
@@ -85,14 +55,14 @@ function resolveRouteSegments(pathname: string): BreadcrumbSegment[] {
   }
 
   // AMR Reporting & Predictor
-  if (clean === "/predict") {
-    return [{ label: "AMR Reporting & Intelligence", href: "/predict", icon: Stethoscope }];
+  if (clean === "/amr/new") {
+    return [{ label: "AMR", icon: Stethoscope }];
   }
-  if (clean === "/amr-report") {
-    return [
-      { label: "AMR Reporting", href: "/predict", icon: Stethoscope },
-      { label: "Lab Case Collection" },
-    ];
+  if (clean === "/amr-history") {
+    return [{ label: "AMR History", href: "/amr-history", icon: History }];
+  }
+  if (clean === "/predict" || clean === "/antibiogram") {
+    return [{ label: "AMR Reporting & Intelligence", href: clean, icon: Stethoscope }];
   }
 
   // ADR / Pharmacovigilance
@@ -152,11 +122,7 @@ function resolveRouteSegments(pathname: string): BreadcrumbSegment[] {
 
 export function WorkspaceBreadcrumbs() {
   const [location] = useLocation();
-  const { customSegments } = useWorkspaceBreadcrumbs();
-
-  const segments = customSegments && customSegments.length > 0
-    ? customSegments
-    : resolveRouteSegments(location);
+  const segments = resolveRouteSegments(location);
 
   const isHome = location === "/" || location === "/dashboard";
 

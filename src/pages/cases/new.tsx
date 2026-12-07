@@ -15,6 +15,7 @@ import { Breadcrumbs } from "@/components/ui/breadcrumbs";
 import { FlaskConical, ShieldAlert, Cpu, User, Check, Search, History, AlertCircle, Upload, FileText, Loader2, CheckCircle2, Biohazard } from "lucide-react";
 import * as React from "react";
 import { AmrCaseCollectionForm } from "@/components/amr-case-collection-form";
+import { MedicationInteractionChecker } from "@/components/medication-interaction-checker";
 
 // ── PDF Lab Report Parser ──────────────────────────────────────────────────
 async function extractTextFromPdf(file: File): Promise<string> {
@@ -525,7 +526,16 @@ export default function NewCase() {
       </div>
 
       {useAmrForm ? (
-        <AmrCaseCollectionForm onCancel={() => setUseAmrForm(false)} />
+        <div className="space-y-5">
+          <AmrCaseCollectionForm onCancel={() => setUseAmrForm(false)} />
+          <MedicationInteractionChecker
+            patientContext={{
+              ckd: Boolean(selectedPatient?.ckd),
+              diabetes: Boolean(selectedPatient?.diabetes),
+              age: selectedPatient?.age,
+            }}
+          />
+        </div>
       ) : (
 
       <Form {...form}>
@@ -918,6 +928,27 @@ export default function NewCase() {
 
             </CardContent>
           </Card>
+
+          {/* ── E. AI Medication Interaction & Contraindication Checker ── */}
+          <MedicationInteractionChecker
+            initialPrescription="Meropenem"
+            initialConcurrentMedications={["Valproic Acid"]}
+            patientContext={{
+              ckd: Boolean(form.watch("ckd") || selectedPatient?.ckd),
+              pregnancy: Boolean(form.watch("pregnancy")),
+              diabetes: Boolean(form.watch("diabetes") || selectedPatient?.diabetes),
+              allergies: form.watch("allergyType") === "yes" ? form.watch("allergyDrug") : undefined,
+              age: selectedPatient?.age,
+            }}
+            onPrescriptionChecked={(report) => {
+              const currentNotes = form.getValues("notes") || "";
+              const hasCritical = report.overallRisk === "contraindicated" || report.overallRisk === "major";
+              const tag = `[Rx Screened: ${report.newPrescription}${hasCritical ? " - CRITICAL DDI FLAGGED" : " - Verified"}]`;
+              if (!currentNotes.includes(tag)) {
+                form.setValue("notes", currentNotes ? `${currentNotes}\n${tag}` : tag);
+              }
+            }}
+          />
 
           {/* ── Notes ── */}
           <Card className="border-border/50">

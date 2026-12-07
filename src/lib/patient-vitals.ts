@@ -618,4 +618,172 @@ export function buildVitalSparklineSeries(
   });
 }
 
+export interface VitalSignsTimelinePoint {
+  index: number;
+  id?: number;
+  timestampLabel: string;
+  fullTimestamp: string;
+  bloodPressure: string;
+  systolic: number;
+  diastolic: number;
+  map: number;
+  heartRate: number;
+  temperature: number;
+  bpAbnormal: boolean;
+  hrAbnormal: boolean;
+  tempAbnormal: boolean;
+  isStable: boolean;
+  stabilityStatus: "Stable" | "Unstable";
+  abnormalReasons: string[];
+}
+
+export interface VitalSignsTimelineSummary {
+  points: VitalSignsTimelinePoint[];
+  totalReadings: number;
+  stableCount: number;
+  unstableCount: number;
+  avgSystolic: number | null;
+  avgDiastolic: number | null;
+  avgHeartRate: number | null;
+  latestStatus: "Stable" | "Unstable" | "No Data";
+}
+
+/**
+ * Builds a complete chronological timeline (oldest -> newest) of genuine historical
+ * blood pressure and heart rate readings for the VitalSignsChart component.
+ */
+export function buildVitalSignsTimeline(
+  rawLogs: Array<{
+    id?: number;
+    bloodPressure?: string;
+    systolic?: number | null;
+    diastolic?: number | null;
+    heartRate?: number | string;
+    temperature?: number | string;
+    createdAt?: string;
+  }> = []
+): VitalSignsTimelineSummary {
+  if (!Array.isArray(rawLogs) || rawLogs.length === 0) {
+    return {
+      points: [],
+      totalReadings: 0,
+      stableCount: 0,
+      unstableCount: 0,
+      avgSystolic: null,
+      avgDiastolic: null,
+      avgHeartRate: null,
+      latestStatus: "No Data",
+    };
+  }
+
+  // Sort chronologically (oldest first) by createdAt or reverse array order if already descending
+  const withParsed = rawLogs
+    .map((log, rawIdx) => {
+      const bpParsed = parseBloodPressure(
+        log.bloodPressure || `${log.systolic ?? ""}/${log.diastolic ?? ""}`
+      );
+      const hrNum = Number(log.heartRate);
+      const tempNum = Number(log.temperature);
+      if (
+        bpParsed.systolic === null ||
+        bpParsed.diastolic === null ||
+        !Number.isFinite(hrNum) ||
+        hrNum <= 0
+      ) {
+        return null;
+      }
+      const sys = bpParsed.systolic;
+      const dia = bpParsed.diastolic;
+      const hr = Math.round(hrNum);
+      const temp = Number.isFinite(tempNum) && tempNum > 0 ? Number(tempNum.toFixed(1)) : 37.0;
+      const rawTime = String(log.createdAt || "").trim();
+      const parsedMs = rawTime ? Date.parse(rawTime.replace(" ", "T") + (rawTime.includes("Z") ? "" : "Z")) : NaN;
+
+      return {
+        id: log.id,
+        rawIdx,
+        sortKey: Number.isFinite(parsedMs) ? parsedMs : -rawIdx,
+        fullTimestamp: rawTime || `Reading ${rawLogs.length - rawIdx}`,
+        bloodPressure: `${sys}/${dia}`,
+        systolic: sys,
+        diastolic: dia,
+        heartRate: hr,
+        temperature: temp,
+      };
+    })
+    .filter((item): item is NonNullable<typeof item> => item !== null);
+
+  withParsed.sort((a, b) => a.sortKey - b.sortKey);
+
+  const points: VitalSignsTimelinePoint[] = withParsed.map((item, idx) => {
+    const evalRes = evaluatePatientVitals({
+      bloodPressure: item.bloodPressure,
+      heartRate: item.heartRate,
+      temperature: item.temperature,
+    });
+    const abnormalReasons: string[] = [];
+    if (evalRes.bp.isAbnormal) abnormalReasons.push(`BP: ${evalRes.bp.statusLabel}`);
+    if (evalRes.hr.isAbnormal) abnormalReasons.push(`HR: ${evalRes.hr.statusLabel}`);
+    if (evalRes.temp.isAbnormal) abnormalReasons.push(`Temp: ${evalRes.temp.statusLabel}`);
+
+    const isStable = !evalRes.hasInstability;
+    const timePart = item.fullTimestamp.includes(" ")
+      ? item.fullTimestamp.split(" ")[1]?.slice(0, 5)
+      : item.fullTimestamp.includes("T")
+        ? item.fullTimestamp.split("T")[1]?.slice(0, 5)
+        : null;
+    const datePart = item.fullTimestamp.slice(5, 10);
+    const timestampLabel = timePart ? `${datePart} ${timePart}` : `#${idx + 1}`;
+
+    return {
+      index: idx + 1,
+      id: item.id,
+      timestampLabel,
+      fullTimestamp: item.fullTimestamp,
+      bloodPressure: item.bloodPressure,
+      systolic: item.systolic,
+      diastolic: item.diastolic,
+      map: Math.round((item.systolic + 2 * item.diastolic) / 3),
+      heartRate: item.heartRate,
+      temperature: item.temperature,
+      bpAbnormal: evalRes.bp.isAbnormal,
+      hrAbnormal: evalRes.hr.isAbnormal,
+      tempAbnormal: evalRes.temp.isAbnormal,
+      isStable,
+      stabilityStatus: isStable ? "Stable" : "Unstable",
+      abnormalReasons,
+    };
+  });
+
+  const totalReadings = points.length;
+  const stableCount = points.filter((p) => p.isStable).length;
+  const unstableCount = totalReadings - stableCount;
+  const avgSystolic =
+    totalReadings > 0
+      ? Math.round(points.reduce((acc, p) => acc + p.systolic, 0) / totalReadings)
+      : null;
+  const avgDiastolic =
+    totalReadings > 0
+      ? Math.round(points.reduce((acc, p) => acc + p.diastolic, 0) / totalReadings)
+      : null;
+  const avgHeartRate =
+    totalReadings > 0
+      ? Math.round(points.reduce((acc, p) => acc + p.heartRate, 0) / totalReadings)
+      : null;
+  const latestStatus =
+    totalReadings > 0 ? points[totalReadings - 1].stabilityStatus : "No Data";
+
+  return {
+    points,
+    totalReadings,
+    stableCount,
+    unstableCount,
+    avgSystolic,
+    avgDiastolic,
+    avgHeartRate,
+    latestStatus,
+  };
+}
+
+
 
