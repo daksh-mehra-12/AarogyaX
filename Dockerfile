@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 
 WORKDIR /app
 
@@ -25,3 +25,4 @@ ENV BACKEND_PORT=5000
 EXPOSE 10000
 
 CMD ["npm", "start"]
+

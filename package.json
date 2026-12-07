@@ -53,5 +53,9 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.5",
+    "postcss-selector-parser": "6.1.5"
   }
 }
